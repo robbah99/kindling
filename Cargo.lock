@@ -1945,7 +1945,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kindling-cli"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "clap",
  "kindling-core",
@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "kindling-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "hidapi",
  "hound",
@@ -1965,7 +1965,7 @@ dependencies = [
 
 [[package]]
 name = "kindling-gui"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "eframe",
  "kindling-core",

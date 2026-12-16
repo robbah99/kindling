@@ -51,11 +51,13 @@ command-line tool, built on a fully documented USB protocol.
 - Restore any mix of presets, user cabinets and globals. Whatever gets overwritten is saved
   to a safety backup first, and globals from a different model are refused.
 
-| Cabinets | Controls |
+| Stage view | Cabinets |
 |---|---|
-| ![Cabinets](assets/screenshots/cabinets.png) | ![Controls](assets/screenshots/controls.png) |
-| **Globals** | **Backup & restore** |
-| ![Globals](assets/screenshots/globals.png) | ![Backup](assets/screenshots/backup.png) |
+| ![Stage view](assets/screenshots/stage.png) | ![Cabinets](assets/screenshots/cabinets.png) |
+| **Controls** | **Globals** |
+| ![Controls](assets/screenshots/controls.png) | ![Globals](assets/screenshots/globals.png) |
+| **Backup & restore** | |
+| ![Backup](assets/screenshots/backup.png) | |
 
 Not supported: firmware updates. The pedal's tuner cannot be started or read over USB;
 start it on the pedal (hold SAVE for one second).
