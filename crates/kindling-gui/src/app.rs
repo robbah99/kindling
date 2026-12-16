@@ -536,11 +536,11 @@ impl App {
                         pre_rects.push((*b, r.rect));
                     }
                 });
-                ui.label(RichText::new("→").color(MUTED));
+                arrow(ui, MUTED, false);
                 for b in [AMP, CAB] {
                     chip(ui, &b, &e, self.block == b, if b == AMP { AMBER } else { TEAL }, &mut pick, &mut toggle);
                 }
-                ui.label(RichText::new("⇉").color(TEAL));
+                arrow(ui, TEAL, true);
                 post_box = section(ui, "POST · STEREO", TEAL, &mut |ui| {
                     for b in &post {
                         let r = chip(ui, b, &e, self.block == *b, TEAL, &mut pick, &mut toggle);
@@ -599,7 +599,7 @@ impl App {
                     painter.circle_filled(egui::pos2(m.2, y), w, c);
                 }
                 if is_chosen {
-                    let label = if m.3 == "PRE" || m.3 == "POST" { format!("{} → {}", b.code, m.3) } else { m.3.clone() };
+                    let label = if m.3 == "PRE" || m.3 == "POST" { format!("{} to {}", b.code, m.3) } else { m.3.clone() };
                     let gal = painter.layout_no_wrap(label, egui::FontId::proportional(12.0), Color32::BLACK);
                     let r = egui::Rect::from_center_size(egui::pos2(m.2, bx.top() - 2.0), gal.size() + vec2(10.0, 4.0));
                     painter.rect_filled(r, 4.0, col);
@@ -722,8 +722,8 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(params::group_name(p.group)).color(MUTED).size(11.0));
                 ui.label(p.name.trim());
-                ui.label(RichText::new(format!("{} → {}", p.format(*old), p.format(*new))).monospace().color(AMBER));
-                if ui.small_button("↶").on_hover_text("Revert").clicked() {
+                ui.label(RichText::new(format!("{} to {}", p.format(*old), p.format(*new))).monospace().color(AMBER));
+                if ui.small_button("Undo").on_hover_text("Back to the saved value").clicked() {
                     revert = Some((*p, *old));
                 }
             });
@@ -851,7 +851,7 @@ impl App {
                     rep.source_rate,
                     rep.source_channels,
                     rep.source_len,
-                    if rep.resampled { " → resampled to 48 kHz" } else { "" },
+                    if rep.resampled { ", resampled to 48 kHz" } else { "" },
                     if rep.truncated > 0 { format!(", {} samples faded out", rep.truncated) } else { String::new() }
                 ))
                 .color(TEAL));
@@ -1301,6 +1301,20 @@ impl App {
             }
         }
     }
+}
+
+/// A small right-pointing arrow (drawn, so it does not depend on the font).
+/// `double`: two parallel lines, for the stereo POST section.
+fn arrow(ui: &mut Ui, color: Color32, double: bool) {
+    let (r, _) = ui.allocate_exact_size(vec2(18.0, 46.0), egui::Sense::hover());
+    let c = r.center();
+    let st = Stroke::new(1.5, color);
+    let ys: &[f32] = if double { &[-3.0, 3.0] } else { &[0.0] };
+    for &dy in ys {
+        ui.painter().line_segment([egui::pos2(c.x - 7.0, c.y + dy), egui::pos2(c.x + 6.0, c.y + dy)], st);
+    }
+    ui.painter().line_segment([egui::pos2(c.x + 2.0, c.y - 6.0), egui::pos2(c.x + 7.0, c.y)], st);
+    ui.painter().line_segment([egui::pos2(c.x + 2.0, c.y + 6.0), egui::pos2(c.x + 7.0, c.y)], st);
 }
 
 fn chip(ui: &mut Ui, b: &Block, e: &Preset, selected: bool, color: Color32, pick: &mut Option<Block>, toggle: &mut Option<Block>) -> egui::Response {

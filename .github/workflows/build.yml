@@ -37,7 +37,8 @@ jobs:
         shell: bash
         run: |
           exe=target/release/kindling; [ "$RUNNER_OS" = Windows ] && exe=target/release/kindling.exe
-          KINDLING_SCREENSHOT="$PWD/smoke-${{ matrix.name }}.png" KINDLING_SCREENSHOT_AFTER=8 timeout 120 "$exe" || true
+          # perl alarm as a portable time limit (macOS has no `timeout`).
+          KINDLING_SCREENSHOT="$PWD/smoke-${{ matrix.name }}.png" KINDLING_SCREENSHOT_AFTER=8 perl -e 'alarm 120; exec @ARGV' "$exe" || true
           test -s "smoke-${{ matrix.name }}.png"
       - uses: actions/upload-artifact@v4
         if: runner.os != 'Linux'
