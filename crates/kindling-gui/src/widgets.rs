@@ -11,6 +11,8 @@ pub const TEXT: Color32 = Color32::from_rgb(0xEC, 0xEF, 0xF1);
 pub const MUTED: Color32 = Color32::from_rgb(0x9A, 0xA3, 0xAB);
 pub const AMBER: Color32 = Color32::from_rgb(0xF2, 0xA3, 0x3A);
 pub const TEAL: Color32 = Color32::from_rgb(0x5E, 0xC2, 0xB7);
+/// The amp itself on the stage view: a hotter red-orange than the PRE amber.
+pub const FIRE: Color32 = Color32::from_rgb(0xEC, 0x5B, 0x3A);
 pub const OFF: Color32 = Color32::from_rgb(0x3A, 0x40, 0x47);
 
 pub fn theme(ctx: &egui::Context) {
@@ -54,6 +56,19 @@ pub fn knob_scaled(
     ghost: Option<f32>,
     k: f32,
     caption: Option<&str>,
+) -> Response {
+    knob_colored(ui, p, v, ghost, k, caption, AMBER)
+}
+
+/// [`knob_scaled`] with the value arc drawn in `col`.
+pub fn knob_colored(
+    ui: &mut Ui,
+    p: &Param,
+    v: &mut f32,
+    ghost: Option<f32>,
+    k: f32,
+    caption: Option<&str>,
+    col: Color32,
 ) -> Response {
     let size = vec2(76.0, 104.0 + if caption.is_some() { 14.0 } else { 0.0 }) * k;
     let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
@@ -99,10 +114,10 @@ pub fn knob_scaled(
             ui,
             0.0,
             ((g - min) / span).clamp(0.0, 1.0),
-            Color32::from_rgb(0x5A, 0x4A, 0x33),
+            col.gamma_multiply(0.35),
         );
     }
-    arc(ui, 0.0, t.max(0.001), AMBER);
+    arc(ui, 0.0, t.max(0.001), col);
     ui.painter()
         .circle(c, 19.0 * k, RAISED, Stroke::new(1.0, LINE));
     ui.painter()

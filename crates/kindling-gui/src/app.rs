@@ -1712,56 +1712,127 @@ impl App {
                 );
                 ui.add_space(14.0);
 
-                // Knobs, centred in their rows.
-                let k = 1.45;
-                let mut knobs: Vec<(&'static Param, Option<&'static str>)> = Vec::new();
-                for name in [
+                // Amp knobs in their own box, in the amp's colour.
+                let amp_items: Vec<&'static Param> = [
                     "Gain", "Bass", "Mids", "Treble", "Presence", "Master", "Level",
-                ] {
-                    if let Some(p) = AMP.param(name) {
-                        knobs.push((p, None));
+                ]
+                .iter()
+                .filter_map(|n| AMP.param(n))
+                .collect();
+                let model = AMP
+                    .param("Model")
+                    .map(|p| p.format(blocks::value(&e, Some(p))))
+                    .unwrap_or_default();
+                let knob = |ui: &mut Ui,
+                            p: &'static Param,
+                            k: f32,
+                            col: Color32,
+                            out: &mut Vec<(&'static Param, f32)>| {
+                    let mut v = blocks::value(&e, Some(p));
+                    let ghost = saved.as_ref().map(|s| blocks::value(s, Some(p)));
+                    if w::knob_colored(ui, p, &mut v, ghost, k, None, col).changed() {
+                        out.push((p, v));
                     }
-                }
-                let amp_count = knobs.len();
-                for (b, _) in &tiles {
-                    if b.is_on(&e) {
-                        for name in stage_knobs(b.code) {
-                            if let Some(p) = b.param(name) {
-                                knobs.push((p, Some(b.name)));
+                };
+                let box_frame = |col: Color32| {
+                    egui::Frame::new()
+                        .fill(col.gamma_multiply(0.06))
+                        .stroke(Stroke::new(1.5, col.gamma_multiply(0.7)))
+                        .corner_radius(14)
+                        .inner_margin(12)
+                };
+                box_frame(w::FIRE).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(format!("AMP  ·  {}", model.trim()))
+                            .color(w::FIRE)
+                            .size(15.0)
+                            .strong(),
+                    );
+                    let (k, gap) = (1.45, 22.0);
+                    let kw = 76.0 * k;
+                    let per_row =
+                        (((ui.available_width() + gap) / (kw + gap)).floor() as usize).max(1);
+                    for row in amp_items.chunks(per_row) {
+                        let used = row.len() as f32 * kw + (row.len() as f32 - 1.0) * gap;
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            ui.add_space(((ui.available_width() - used) / 2.0).max(0.0));
+                            for p in row {
+                                knob(ui, p, k, w::FIRE, &mut changes);
                             }
-                        }
+                        });
+                    }
+                });
+                ui.add_space(12.0);
+
+                // Active effects: one small card per effect, coloured by PRE/POST,
+                // packed into centred rows.
+                let ek = 1.1;
+                let ekw = 76.0 * ek;
+                let (kgap, cgap, pad) = (10.0, 12.0, 12.0);
+                let cards: Vec<(Block, Color32, Vec<&'static Param>)> = tiles
+                    .iter()
+                    .filter(|(b, _)| b.is_on(&e))
+                    .filter_map(|(b, post)| {
+                        let ps: Vec<&'static Param> = stage_knobs(b.code)
+                            .iter()
+                            .filter_map(|n| b.param(n))
+                            .collect();
+                        (!ps.is_empty()).then(|| (*b, if *post { TEAL } else { AMBER }, ps))
+                    })
+                    .collect();
+                ui.vertical_centered(|ui| w::heading(ui, "Active effects"));
+                if cards.is_empty() {
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new("No effects on.").color(MUTED))
+                    });
+                }
+                let card_w = |n: usize| n as f32 * ekw + (n as f32 - 1.0) * kgap + 2.0 * pad;
+                let avail = ui.available_width();
+                let mut rows: Vec<Vec<usize>> = Vec::new();
+                let mut row_w = 0.0;
+                for (i, (_, _, ps)) in cards.iter().enumerate() {
+                    let cw = card_w(ps.len());
+                    if rows.is_empty() || row_w + cgap + cw > avail {
+                        rows.push(vec![i]);
+                        row_w = cw;
+                    } else {
+                        rows.last_mut().unwrap().push(i);
+                        row_w += cgap + cw;
                     }
                 }
-                let mut knob_row =
-                    |ui: &mut Ui, title: &str, items: &[(&'static Param, Option<&'static str>)]| {
-                        ui.vertical_centered(|ui| w::heading(ui, title));
-                        if items.is_empty() {
-                            ui.vertical_centered(|ui| {
-                                ui.label(RichText::new("No effects on.").color(MUTED))
-                            });
-                            return;
+                for row in rows {
+                    let used: f32 = row.iter().map(|&i| card_w(cards[i].2.len())).sum::<f32>()
+                        + (row.len() as f32 - 1.0) * cgap;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = cgap;
+                        ui.add_space(((ui.available_width() - used) / 2.0).max(0.0));
+                        for i in row {
+                            let (b, col, ps) = &cards[i];
+                            egui::Frame::new()
+                                .fill(col.gamma_multiply(0.06))
+                                .stroke(Stroke::new(1.5, col.gamma_multiply(0.7)))
+                                .corner_radius(12)
+                                .inner_margin(pad)
+                                .show(ui, |ui| {
+                                    ui.set_width(card_w(ps.len()) - 2.0 * pad);
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(b.name).color(*col).size(14.0).strong(),
+                                        );
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = kgap;
+                                            for p in ps {
+                                                knob(ui, p, ek, *col, &mut changes);
+                                            }
+                                        });
+                                    });
+                                });
                         }
-                        let (kw, gap) = (76.0 * k, 18.0);
-                        let per_row =
-                            (((ui.available_width() + gap) / (kw + gap)).floor() as usize).max(1);
-                        for row in items.chunks(per_row) {
-                            let used = row.len() as f32 * kw + (row.len() as f32 - 1.0) * gap;
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = gap;
-                                ui.add_space(((ui.available_width() - used) / 2.0).max(0.0));
-                                for (p, cap) in row {
-                                    let mut v = blocks::value(&e, Some(p));
-                                    let ghost = saved.as_ref().map(|s| blocks::value(s, Some(p)));
-                                    if w::knob_scaled(ui, p, &mut v, ghost, k, *cap).changed() {
-                                        changes.push((p, v));
-                                    }
-                                }
-                            });
-                        }
-                    };
-                knob_row(ui, "Amp", &knobs[..amp_count]);
-                ui.add_space(10.0);
-                knob_row(ui, "Active effects", &knobs[amp_count..]);
+                    });
+                    ui.add_space(cgap);
+                }
             });
 
         for (p, v) in changes {
