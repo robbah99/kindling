@@ -138,6 +138,21 @@ Cabinet param (preset id 11): -3 None, -2 Filter only, -1 Matched, 0+ a cabinet 
 Value -4 appears in presets with an embedded IR, so it probably means "from preset"
 (unverified).
 
+## Speed (confirmed, AF6 on Linux, `kindling-cli bench`)
+
+| Operation | Per USB round trip |
+|---|---|
+| Ping (`B4`) | 2 ms |
+| Preset name read (68 B) | 10 ms |
+| Preset settings read (4 KB) | 24 ms |
+| Cabinet IR read (8 KB) | 25 ms |
+
+The USB link itself is fast (2 ms); the rest is the pedal preparing each 62-byte chunk, more
+for large blocks. A Windows-style reader that always keeps a read pending gives identical
+numbers, and Wine (Windows HID stack) is not faster. Reads cannot be shortened: the two
+trailing bytes of `C5` must be zero. So: settings + name ≈ 1.8 s per preset, cab IR ≈ 3.4 s,
+all names ≈ 5.2 s; Kindling caches presets to avoid repeating this.
+
 ## Changes made on the unit (confirmed)
 
 The pedal sends nothing on its own when a knob is turned or the preset changes on the unit,

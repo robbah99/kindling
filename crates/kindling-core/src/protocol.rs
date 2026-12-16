@@ -345,26 +345,36 @@ pub mod hid {
     /// (GUI or CLI) from talking to it at the same time: interleaved requests corrupt both.
     pub struct HidTransport(hidapi::HidDevice, #[allow(dead_code)] std::fs::File);
 
+    /// Take the single-program lock and open the pedal.
+    fn open_locked() -> Result<(hidapi::HidApi, hidapi::HidDevice, std::fs::File)> {
+        let path = std::env::temp_dir().join("kindling-usb.lock");
+        let lock = std::fs::File::create(&path).map_err(|e| Error::Io(format!("{}: {e}", path.display())))?;
+        if lock.try_lock().is_err() {
+            return Err(Error::Io("the pedal is in use by another Kindling program (app or command line); close it first".into()));
+        }
+        let api = hidapi::HidApi::new().map_err(|e| Error::Io(e.to_string()))?;
+        let hint = if cfg!(target_os = "linux") { "is the pedal plugged in and the USB rule installed?" } else { "is the pedal plugged in and switched on?" };
+        let dev = api.open(VID, PID).map_err(|e| Error::Io(format!("{e} ({hint})")))?;
+        Ok((api, dev, lock))
+    }
+
+    fn write_report(dev: &hidapi::HidDevice, report: &[u8; REPORT_SIZE]) -> Result<()> {
+        // Leading 0 = report ID (the device uses none).
+        let mut buf = [0u8; REPORT_SIZE + 1];
+        buf[1..].copy_from_slice(report);
+        dev.write(&buf).map(|_| ()).map_err(|e| Error::Io(e.to_string()))
+    }
+
     impl HidTransport {
         pub fn open() -> Result<Self> {
-            let path = std::env::temp_dir().join("kindling-usb.lock");
-            let lock = std::fs::File::create(&path).map_err(|e| Error::Io(format!("{}: {e}", path.display())))?;
-            if lock.try_lock().is_err() {
-                return Err(Error::Io("the pedal is in use by another Kindling program (app or command line); close it first".into()));
-            }
-            let api = hidapi::HidApi::new().map_err(|e| Error::Io(e.to_string()))?;
-            let hint = if cfg!(target_os = "linux") { "is the pedal plugged in and the USB rule installed?" } else { "is the pedal plugged in and switched on?" };
-            let dev = api.open(VID, PID).map_err(|e| Error::Io(format!("{e} ({hint})")))?;
+            let (_, dev, lock) = open_locked()?;
             Ok(HidTransport(dev, lock))
         }
     }
 
     impl Transport for HidTransport {
         fn write(&mut self, report: &[u8; REPORT_SIZE]) -> Result<()> {
-            // Leading 0 = report ID (the device uses none).
-            let mut buf = [0u8; REPORT_SIZE + 1];
-            buf[1..].copy_from_slice(report);
-            self.0.write(&buf).map(|_| ()).map_err(|e| Error::Io(e.to_string()))
+            write_report(&self.0, report)
         }
 
         fn read(&mut self, timeout: Duration) -> Result<Option<[u8; REPORT_SIZE]>> {

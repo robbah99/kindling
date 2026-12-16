@@ -83,6 +83,8 @@ enum Cmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Measure USB speed: ping, name, settings and cab IR reads. Read-only.
+    Bench,
     /// Print every message the pedal sends on its own (turn knobs, press switches).
     Listen {
         #[arg(long, default_value_t = 60)]
@@ -328,6 +330,12 @@ fn run(cli: Cli) -> Result<(), String> {
                 safety.display()
             );
         }
+        Cmd::Bench => {
+            let t0 = std::time::Instant::now();
+            let t = HidTransport::open().map_err(e)?;
+            println!("open {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
+            bench(&mut Device::new(t)).map_err(e)?;
+        }
         Cmd::Listen { seconds } => {
             let mut d = open(cli.trace)?;
             // Same handshake as the editors: ping, then version.
@@ -446,6 +454,52 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("wrote '{name}' to user slot {slot}, read back OK");
         }
     }
+    Ok(())
+}
+
+/// Time read-only operations and print median time per operation and per USB round trip.
+fn bench<T: kindling_core::protocol::Transport>(d: &mut Device<T>) -> kindling_core::protocol::Result<()> {
+    use std::time::Instant;
+    fn report(label: &str, times: &mut [f64], round_trips: f64) {
+        times.sort_by(f64::total_cmp);
+        let med = times[times.len() / 2];
+        println!(
+            "  {label:28} n={:3}  median {:7.1} ms  min {:7.1}  max {:7.1}  per round trip {:5.1} ms",
+            times.len(),
+            med,
+            times[0],
+            times[times.len() - 1],
+            med / round_trips
+        );
+    }
+    d.ping()?;
+    let mut t = Vec::new();
+    for _ in 0..50 {
+        let s = Instant::now();
+        d.ping()?;
+        t.push(s.elapsed().as_secs_f64() * 1e3);
+    }
+    report("ping (B4)", &mut t, 1.0);
+    // Segment read = request + one round trip per 62-byte chunk + end.
+    let rt = |bytes: usize| (bytes.div_ceil(62) + 2) as f64;
+    let mut t = Vec::new();
+    let mut size = 0;
+    for slot in 0..20 {
+        let s = Instant::now();
+        size = d.read_segment(Seg::PresetName, slot)?.len();
+        t.push(s.elapsed().as_secs_f64() * 1e3);
+    }
+    report("preset name (68 B)", &mut t, rt(size));
+    let mut t = Vec::new();
+    for slot in 0..3 {
+        let s = Instant::now();
+        size = d.read_segment(Seg::PresetParams, slot)?.len();
+        t.push(s.elapsed().as_secs_f64() * 1e3);
+    }
+    report("preset settings (4 KB)", &mut t, rt(size));
+    let s = Instant::now();
+    size = d.read_segment(Seg::PresetCabIr, 0)?.len();
+    report("preset cab IR (8 KB)", &mut [s.elapsed().as_secs_f64() * 1e3], rt(size));
     Ok(())
 }
 
