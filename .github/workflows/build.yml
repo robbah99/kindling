@@ -72,7 +72,9 @@ jobs:
             dist/*.tar.gz
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Publish whatever builds succeeded (GitHub's macOS machines are sometimes unavailable);
+    # re-running a missing build later adds its download to the same release.
+    if: always() && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     steps:
