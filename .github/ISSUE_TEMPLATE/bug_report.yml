@@ -1,0 +1,56 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Kindling is an unofficial project; please do not contact Atomic Amps about it.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: Pedal model
+      options:
+        - AmpliFire 6
+        - AmpliFire 12
+        - AF3
+        - Original AmpliFire
+        - Not connected / not relevant
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kindling version
+      description: Shown next to the name in the top-left corner of the app.
+      placeholder: "0.9.0"
+    validations:
+      required: true
+  - type: textarea
+    id: info
+    attributes:
+      label: Output of `kindling-cli info`
+      description: Run it with the pedal connected (and Kindling closed). It shows the pedal's firmware versions.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, the exact error message, steps to reproduce.

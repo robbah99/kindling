@@ -157,7 +157,9 @@ impl App {
             _ => self.edit.is_some() && std::env::var("KINDLING_PRESET").ok().and_then(|v| v.parse::<u8>().ok()).is_none_or(|n| self.slot == Some(n - 1)),
         };
         let ready = self.busy.is_none() && !self.names.is_empty() && loaded && start.elapsed().as_secs_f32() > 3.0;
-        if !*requested && (ready || start.elapsed().as_secs() > 120) {
+        // KINDLING_SCREENSHOT_AFTER=<s>: take it after that long even without a pedal (CI smoke test).
+        let after = std::env::var("KINDLING_SCREENSHOT_AFTER").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(120.0);
+        if !*requested && (ready || start.elapsed().as_secs_f32() > after) {
             *requested = true;
             eprintln!("screenshot requested at {:.1}s (ready={ready})", start.elapsed().as_secs_f32());
             let path = path.clone();

@@ -30,6 +30,21 @@ jobs:
       - run: cargo test --workspace
       - run: cargo build --release --workspace
 
+      # Start the app on Windows and macOS (no pedal here) and keep a screenshot, to show it
+      # starts and renders on those systems.
+      - name: Smoke test
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          exe=target/release/kindling; [ "$RUNNER_OS" = Windows ] && exe=target/release/kindling.exe
+          KINDLING_SCREENSHOT="$PWD/smoke-${{ matrix.name }}.png" KINDLING_SCREENSHOT_AFTER=8 timeout 120 "$exe" || true
+          test -s "smoke-${{ matrix.name }}.png"
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'Linux'
+        with:
+          name: smoke-${{ matrix.name }}
+          path: smoke-${{ matrix.name }}.png
+
       - name: Package
         shell: bash
         run: |
@@ -63,6 +78,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: kindling-*
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
