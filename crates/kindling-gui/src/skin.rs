@@ -462,3 +462,355 @@ pub fn preset_row(ui: &mut Ui, num: usize, name: &str, sel: bool, empty: bool) -
     );
     resp
 }
+
+/// A 1 × 64 vertical shading ramp (bright at the top), tinted per use.
+fn ramp_texture(ctx: &egui::Context) -> TextureHandle {
+    let id = egui::Id::unique("kindling-ramp");
+    if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return t;
+    }
+    let mut px = Vec::with_capacity(64 * 4);
+    for y in 0..64 {
+        let t = y as f32 / 63.0;
+        // A bright lip at the top, then a smooth fall-off.
+        let v = if t < 0.06 { 1.0 } else { 0.92 - 0.32 * t };
+        let v = (v * 255.0) as u8;
+        px.extend_from_slice(&[v, v, v, 255]);
+    }
+    let img = ColorImage::from_rgba_unmultiplied([1, 64], &px);
+    let t = ctx.load_texture("ramp", img, TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    t
+}
+
+/// A rounded rectangle shaded from top to bottom in `col`.
+pub fn shaded_rect(ui: &Ui, rect: Rect, radius: u8, col: Color32) {
+    let tex = ramp_texture(ui.ctx());
+    let shape = egui::epaint::RectShape::filled(rect, egui::CornerRadius::same(radius), col)
+        .with_texture(tex.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)));
+    ui.painter().add(shape);
+}
+
+/// Face colour of a hardware button.
+const FACE: Color32 = Color32::from_rgb(0x3A, 0x3F, 0x46);
+
+/// Paint a hardware-style button face in `rect`: shaded, outlined, with a
+/// highlight along the top. `lit` tints it with `accent`.
+pub fn button_face(ui: &Ui, rect: Rect, resp: &egui::Response, accent: Color32, lit: bool) {
+    let p = ui.painter();
+    let down = resp.is_pointer_button_down_on();
+    let hot = resp.hovered();
+    // Drop shadow.
+    p.rect_filled(
+        rect.translate(vec2(0.0, 1.5)),
+        egui::CornerRadius::same(6),
+        Color32::from_black_alpha(150),
+    );
+    let base = if lit {
+        lerp(FACE, accent, 0.85)
+    } else if hot {
+        Color32::from_rgb(0x46, 0x4C, 0x54)
+    } else {
+        FACE
+    };
+    let base = if down {
+        lerp(base, Color32::BLACK, 0.3)
+    } else {
+        base
+    };
+    shaded_rect(ui, rect, 6, base);
+    p.rect_stroke(
+        rect,
+        egui::CornerRadius::same(6),
+        Stroke::new(1.0, Color32::from_black_alpha(220)),
+        egui::StrokeKind::Outside,
+    );
+    if !down {
+        p.line_segment(
+            [
+                pos2(rect.left() + 5.0, rect.top() + 1.0),
+                pos2(rect.right() - 5.0, rect.top() + 1.0),
+            ],
+            Stroke::new(1.0, Color32::from_white_alpha(if lit { 70 } else { 34 })),
+        );
+    }
+}
+
+/// A hardware-style push button. `accent`: colour when `lit`; `led`: draw an
+/// LED at the left that lights with `lit`.
+pub fn hw_button(
+    ui: &mut Ui,
+    text: &str,
+    min_size: Vec2,
+    accent: Color32,
+    lit: bool,
+    led_on: Option<bool>,
+) -> egui::Response {
+    hw_button_font(ui, text, min_size, 14.0, accent, lit, led_on)
+}
+
+/// [`hw_button`] with a given font size.
+pub fn hw_button_font(
+    ui: &mut Ui,
+    text: &str,
+    min_size: Vec2,
+    font_size: f32,
+    accent: Color32,
+    lit: bool,
+    led_on: Option<bool>,
+) -> egui::Response {
+    let font = egui::FontId::proportional(font_size);
+    let enabled = ui.is_enabled();
+    let txt_col = if !enabled {
+        Color32::from_gray(90)
+    } else if lit {
+        // Dark text on a light accent (amber), white on a dark one (red).
+        let l = 0.3 * accent.r() as f32 + 0.59 * accent.g() as f32 + 0.11 * accent.b() as f32;
+        if l > 140.0 {
+            Color32::from_rgb(0x12, 0x10, 0x0C)
+        } else {
+            Color32::WHITE
+        }
+    } else {
+        crate::widgets::TEXT
+    };
+    let gal = ui.painter().layout_no_wrap(text.to_string(), font, txt_col);
+    let led_w = if led_on.is_some() { 16.0 } else { 0.0 };
+    let size = vec2(
+        (gal.size().x + 24.0 + led_w).max(min_size.x),
+        min_size.y.max(28.0),
+    );
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        button_face(ui, rect, &resp, accent, lit && enabled);
+        if let Some(on) = led_on {
+            led(
+                ui,
+                pos2(rect.left() + 13.0, rect.center().y),
+                3.5,
+                accent,
+                on && enabled,
+            );
+        }
+        let x = rect.center().x + led_w / 2.0 - gal.size().x / 2.0;
+        let y = rect.center().y - gal.size().y / 2.0
+            + if resp.is_pointer_button_down_on() {
+                1.0
+            } else {
+                0.0
+            };
+        ui.painter().galley(pos2(x, y), gal, txt_col);
+    }
+    if enabled {
+        resp
+    } else {
+        resp.on_hover_cursor(egui::CursorIcon::NotAllowed)
+    }
+}
+
+/// A recessed display window (like an LCD): near black, with an inner shadow
+/// and a faint glass sheen.
+pub fn lcd(ui: &Ui, rect: Rect, glow: Color32) {
+    let p = ui.painter();
+    let cr = egui::CornerRadius::same(6);
+    p.rect_filled(rect, cr, Color32::from_rgb(0x07, 0x09, 0x0A));
+    p.rect_filled(rect, cr, glow.gamma_multiply(0.05));
+    // Inner shadow along the top edge.
+    for i in 0..4 {
+        let y = rect.top() + 1.0 + i as f32;
+        p.line_segment(
+            [pos2(rect.left() + 3.0, y), pos2(rect.right() - 3.0, y)],
+            Stroke::new(1.0, Color32::from_black_alpha(140 - i * 30)),
+        );
+    }
+    p.rect_stroke(
+        rect,
+        cr,
+        Stroke::new(1.0, Color32::from_black_alpha(230)),
+        egui::StrokeKind::Inside,
+    );
+    p.rect_stroke(
+        rect.translate(vec2(0.0, 1.0)),
+        cr,
+        Stroke::new(1.0, Color32::from_white_alpha(16)),
+        egui::StrokeKind::Outside,
+    );
+}
+
+/// Text with a soft glow, for LCD readouts.
+pub fn glow_text(
+    ui: &Ui,
+    pos: Pos2,
+    align: egui::Align2,
+    text: &str,
+    font: egui::FontId,
+    col: Color32,
+) {
+    let p = ui.painter();
+    for (d, a) in [(1.5, 0.10), (0.8, 0.16)] {
+        for off in [vec2(-d, 0.0), vec2(d, 0.0), vec2(0.0, -d), vec2(0.0, d)] {
+            p.text(pos + off, align, text, font.clone(), col.gamma_multiply(a));
+        }
+    }
+    p.text(pos, align, text, font, col);
+}
+
+/// A block in the signal-chain strip: shaded face, LED, code and a second line.
+#[allow(clippy::too_many_arguments)]
+pub fn chain_chip(
+    ui: &Ui,
+    rect: Rect,
+    resp: &egui::Response,
+    code: &str,
+    sub: &str,
+    on: bool,
+    selected: bool,
+    col: Color32,
+) {
+    let p = ui.painter();
+    let cr = egui::CornerRadius::same(6);
+    let hot = resp.hovered();
+    p.rect_filled(
+        rect.translate(vec2(0.0, 1.5)),
+        cr,
+        Color32::from_black_alpha(150),
+    );
+    let base = if on {
+        lerp(Color32::from_rgb(0x22, 0x25, 0x29), col, 0.22)
+    } else {
+        Color32::from_rgb(0x1C, 0x1F, 0x23)
+    };
+    let base = if hot {
+        lerp(base, Color32::WHITE, 0.06)
+    } else {
+        base
+    };
+    shaded_rect(ui, rect, 6, base);
+    p.rect_stroke(
+        rect,
+        cr,
+        if selected {
+            Stroke::new(2.0, col)
+        } else {
+            Stroke::new(1.0, Color32::from_black_alpha(230))
+        },
+        egui::StrokeKind::Outside,
+    );
+    if selected {
+        // Soft halo around the block being edited.
+        p.rect_stroke(
+            rect.expand(2.5),
+            egui::CornerRadius::same(8),
+            Stroke::new(3.0, col.gamma_multiply(0.25)),
+            egui::StrokeKind::Outside,
+        );
+    }
+    p.line_segment(
+        [
+            pos2(rect.left() + 5.0, rect.top() + 1.0),
+            pos2(rect.right() - 5.0, rect.top() + 1.0),
+        ],
+        Stroke::new(1.0, Color32::from_white_alpha(28)),
+    );
+    led(ui, pos2(rect.left() + 8.0, rect.top() + 8.0), 2.8, col, on);
+    p.text(
+        pos2(rect.center().x, rect.center().y - 7.0),
+        egui::Align2::CENTER_CENTER,
+        code,
+        egui::FontId::proportional(13.0),
+        if on {
+            lerp(col, Color32::WHITE, 0.35)
+        } else {
+            Color32::from_gray(140)
+        },
+    );
+    p.text(
+        pos2(rect.center().x, rect.center().y + 9.0),
+        egui::Align2::CENTER_CENTER,
+        sub,
+        egui::FontId::proportional(10.5),
+        if on {
+            Color32::from_gray(200)
+        } else {
+            Color32::from_gray(100)
+        },
+    );
+}
+
+/// A guitar-jack socket, for the IN and OUT ends of the chain.
+pub fn jack(ui: &mut Ui, label: &str) {
+    let (rect, _) = ui.allocate_exact_size(vec2(30.0, 52.0), egui::Sense::hover());
+    let c = pos2(rect.center().x, rect.center().y - 6.0);
+    let p = ui.painter();
+    p.circle_filled(c + vec2(0.0, 1.5), 11.0, Color32::from_black_alpha(150));
+    radial_disc(
+        p,
+        c,
+        10.0,
+        Color32::from_rgb(0x8A, 0x90, 0x97),
+        Color32::from_rgb(0x2C, 0x30, 0x35),
+    );
+    p.circle_filled(c, 5.5, Color32::from_rgb(0x05, 0x06, 0x07));
+    p.circle_stroke(c, 5.5, Stroke::new(1.0, Color32::from_white_alpha(25)));
+    p.text(
+        pos2(c.x, rect.bottom() - 6.0),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(10.0),
+        Color32::from_gray(150),
+    );
+}
+
+/// A small flame mark for the app name.
+pub fn flame(ui: &mut Ui, h: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(h * 0.75, h), egui::Sense::hover());
+    let p = ui.painter();
+    let c = rect.center();
+    let outer: Vec<Pos2> = [
+        (0.0, -0.5),
+        (0.22, -0.18),
+        (0.34, 0.12),
+        (0.28, 0.34),
+        (0.0, 0.5),
+        (-0.28, 0.34),
+        (-0.34, 0.12),
+        (-0.16, -0.08),
+        (-0.06, 0.06),
+    ]
+    .iter()
+    .map(|&(x, y)| c + vec2(x * h, y * h))
+    .collect();
+    let inner: Vec<Pos2> = [
+        (0.0, -0.06),
+        (0.13, 0.16),
+        (0.14, 0.3),
+        (0.0, 0.42),
+        (-0.14, 0.3),
+        (-0.1, 0.14),
+    ]
+    .iter()
+    .map(|&(x, y)| c + vec2(x * h, y * h))
+    .collect();
+    for (k, a) in [(1.25, 0.10), (1.1, 0.18)] {
+        let g: Vec<Pos2> = outer.iter().map(|q| c + (*q - c) * k).collect();
+        p.add(Shape::convex_polygon(
+            g,
+            crate::widgets::FIRE.gamma_multiply(a),
+            Stroke::NONE,
+        ));
+    }
+    // The outline is not convex; draw it as a fan of triangles from the base.
+    let base = c + vec2(0.0, 0.3 * h);
+    for w in outer.windows(2) {
+        p.add(Shape::convex_polygon(
+            vec![base, w[0], w[1]],
+            crate::widgets::FIRE,
+            Stroke::NONE,
+        ));
+    }
+    p.add(Shape::convex_polygon(
+        inner,
+        crate::widgets::AMBER,
+        Stroke::NONE,
+    ));
+}

@@ -3,8 +3,6 @@
 use eframe::egui::{self, Color32, Response, Sense, Stroke, Ui, pos2, vec2};
 use kindling_core::params::Param;
 
-pub const BG: Color32 = Color32::from_rgb(0x0F, 0x11, 0x13);
-pub const PANEL: Color32 = Color32::from_rgb(0x13, 0x16, 0x19);
 pub const RAISED: Color32 = Color32::from_rgb(0x1D, 0x21, 0x25);
 pub const LINE: Color32 = Color32::from_rgb(0x2A, 0x2F, 0x35);
 pub const TEXT: Color32 = Color32::from_rgb(0xEC, 0xEF, 0xF1);
@@ -15,25 +13,57 @@ pub const TEAL: Color32 = Color32::from_rgb(0x5E, 0xC2, 0xB7);
 pub const FIRE: Color32 = Color32::from_rgb(0xEC, 0x5B, 0x3A);
 /// Accent for general panels (globals, controls, backup).
 pub const STEEL: Color32 = Color32::from_rgb(0x86, 0xB4, 0xD4);
-pub const OFF: Color32 = Color32::from_rgb(0x3A, 0x40, 0x47);
 
 pub fn theme(ctx: &egui::Context) {
     let mut v = egui::Visuals::dark();
     // Panels are see-through: the painted metal backdrop shows behind them.
     v.panel_fill = Color32::TRANSPARENT;
-    v.window_fill = PANEL;
-    v.extreme_bg_color = BG;
+    v.window_fill = Color32::from_rgb(0x1A, 0x1D, 0x21);
+    v.window_stroke = Stroke::new(1.0, Color32::from_black_alpha(230));
+    v.window_corner_radius = egui::CornerRadius::same(10);
+    v.menu_corner_radius = egui::CornerRadius::same(8);
+    v.window_shadow = egui::epaint::Shadow {
+        offset: [0, 8],
+        blur: 28,
+        spread: 0,
+        color: Color32::from_black_alpha(170),
+    };
+    v.popup_shadow = egui::epaint::Shadow {
+        offset: [0, 6],
+        blur: 18,
+        spread: 0,
+        color: Color32::from_black_alpha(160),
+    };
+    // Text fields and slider tracks are dark wells, like display windows.
+    v.extreme_bg_color = Color32::from_rgb(0x08, 0x09, 0x0A);
+    v.text_edit_bg_color = Some(Color32::from_rgb(0x08, 0x09, 0x0A));
     v.faint_bg_color = RAISED;
     v.selection.bg_fill = Color32::from_rgb(0x5A, 0x3D, 0x14);
     v.selection.stroke = Stroke::new(1.0, AMBER);
     v.hyperlink_color = AMBER;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
-    v.widgets.inactive.bg_fill = RAISED;
-    v.widgets.inactive.weak_bg_fill = RAISED;
+    // Buttons, dropdowns and slider knobs: raised metal caps with a dark outline.
+    let cap = Color32::from_rgb(0x34, 0x39, 0x40);
+    let r6 = egui::CornerRadius::same(6);
+    v.widgets.inactive.bg_fill = Color32::from_rgb(0x4A, 0x50, 0x58);
+    v.widgets.inactive.weak_bg_fill = cap;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_black_alpha(220));
     v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
-    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x26, 0x2B, 0x30);
-    v.widgets.active.weak_bg_fill = Color32::from_rgb(0x2E, 0x33, 0x39);
+    v.widgets.inactive.corner_radius = r6;
+    v.widgets.hovered.bg_fill = Color32::from_rgb(0x5A, 0x60, 0x68);
+    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x40, 0x46, 0x4E);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x6A, 0x70, 0x78));
+    v.widgets.hovered.corner_radius = r6;
+    v.widgets.active.bg_fill = AMBER;
+    v.widgets.active.weak_bg_fill = Color32::from_rgb(0x26, 0x2A, 0x2F);
+    v.widgets.active.bg_stroke = Stroke::new(1.0, AMBER);
+    v.widgets.active.corner_radius = r6;
+    v.widgets.open.weak_bg_fill = Color32::from_rgb(0x26, 0x2A, 0x2F);
+    v.widgets.open.bg_stroke = Stroke::new(1.0, AMBER);
+    v.widgets.open.corner_radius = r6;
+    v.widgets.noninteractive.corner_radius = r6;
+    v.handle_shape = egui::style::HandleShape::Rect { aspect_ratio: 0.55 };
     v.slider_trailing_fill = true;
     // Always dark, whatever the system's light/dark setting.
     ctx.set_theme(egui::Theme::Dark);
@@ -45,25 +75,8 @@ pub fn theme(ctx: &egui::Context) {
     });
 }
 
-/// Rotary knob over `[min, max]`. Drag up/down, scroll, double-click for default.
-/// `ghost`: a second value (the saved one) drawn faintly.
-pub fn knob(ui: &mut Ui, p: &Param, v: &mut f32, ghost: Option<f32>) -> Response {
-    knob_scaled(ui, p, v, ghost, 1.0, None)
-}
-
-/// [`knob`] at `k` times the normal size, with an optional caption under the name.
-pub fn knob_scaled(
-    ui: &mut Ui,
-    p: &Param,
-    v: &mut f32,
-    ghost: Option<f32>,
-    k: f32,
-    caption: Option<&str>,
-) -> Response {
-    knob_colored(ui, p, v, ghost, k, caption, AMBER)
-}
-
-/// [`knob_scaled`] with the value arc drawn in `col`.
+/// Rotary knob over `[min, max]` at `k` times the normal size, value arc in `col`.
+/// Drag up/down, scroll, double-click for default. `ghost`: the saved value, drawn faintly.
 pub fn knob_colored(
     ui: &mut Ui,
     p: &Param,
@@ -183,12 +196,6 @@ pub fn param_row(ui: &mut Ui, p: &Param, v: &mut f32, changed_from_saved: bool) 
 }
 
 /// Small coloured dot.
-pub fn led(ui: &mut Ui, on: bool, color: Color32) {
-    let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-    ui.painter()
-        .circle_filled(r.center(), 4.0, if on { color } else { OFF });
-}
-
 /// A titled panel that takes the full width it is given.
 pub fn card<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     crate::skin::section(ui, title, STEEL, true, |ui| {

@@ -8,7 +8,7 @@ use kindling_core::params::{self, Param, Scope};
 use kindling_core::preset::{self, Preset, UserCab};
 use kindling_core::protocol::{Model, Version};
 
-use crate::widgets::{self as w, AMBER, LINE, MUTED, RAISED, TEAL, TEXT};
+use crate::widgets::{self as w, AMBER, MUTED, TEAL, TEXT};
 use crate::worker::{CabSave, Cmd, Ev, Worker};
 
 #[derive(PartialEq, Clone, Copy)]
@@ -380,11 +380,12 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Kindling").strong().size(16.0));
+            crate::skin::flame(ui, 26.0);
+            ui.label(RichText::new("KINDLING").strong().size(17.0).color(w::FIRE).extra_letter_spacing(2.0));
             ui.label(RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))).color(MUTED).size(11.0));
-            ui.separator();
+            ui.add_space(10.0);
             for (t, name) in [(Tab::Edit, "Edit"), (Tab::Cabinets, "Cabinets"), (Tab::Controls, "Controls"), (Tab::Globals, "Globals"), (Tab::Backup, "Backup & restore")] {
-                if ui.selectable_label(self.tab == t, name).clicked() {
+                if crate::skin::hw_button(ui, name, vec2(0.0, 30.0), AMBER, false, Some(self.tab == t)).clicked() {
                     self.tab = t;
                     if t == Tab::Cabinets && self.user_cabs.is_empty() && self.version.is_some() {
                         self.worker.send(Cmd::LoadUserCabs);
@@ -394,25 +395,38 @@ impl App {
                     }
                 }
             }
-            ui.separator();
-            if let Some(l) = self.loading {
-                ui.label(RichText::new(format!("{:03}", l + 1)).monospace().color(MUTED));
-                ui.label(RichText::new(self.names.get(l as usize).map(String::as_str).unwrap_or("")).size(18.0).strong());
+            ui.add_space(10.0);
+            // The current preset in a small display window.
+            let (num, name, busy) = if let Some(l) = self.loading {
+                (Some(l), self.names.get(l as usize).cloned().unwrap_or_default(), true)
+            } else if let (Some(slot), Some(e)) = (self.slot, &self.edit) {
+                (Some(slot), e.name.clone(), false)
+            } else {
+                (None, String::new(), false)
+            };
+            let (rect, _) = ui.allocate_exact_size(vec2(250.0, 34.0), egui::Sense::hover());
+            crate::skin::lcd(ui, rect, AMBER);
+            if let Some(n) = num {
+                crate::skin::glow_text(ui, egui::pos2(rect.left() + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, &format!("{:03}", n + 1), egui::FontId::monospace(16.0), TEAL);
+                crate::skin::glow_text(ui, egui::pos2(rect.left() + 52.0, rect.center().y), egui::Align2::LEFT_CENTER, name.trim(), egui::FontId::monospace(17.0), AMBER);
+            } else {
+                crate::skin::glow_text(ui, egui::pos2(rect.left() + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, "--- no preset", egui::FontId::monospace(15.0), MUTED);
+            }
+            if busy {
                 ui.spinner();
                 ui.label(RichText::new("reading settings…").color(MUTED));
-            } else if let (Some(slot), Some(e)) = (self.slot, &self.edit) {
-                ui.label(RichText::new(format!("{:03}", slot + 1)).monospace().color(MUTED));
-                ui.label(RichText::new(&e.name).size(18.0).strong());
-                if self.dirty() {
-                    let n = self.diff().len();
-                    ui.label(RichText::new(format!("● {n} unsaved")).color(AMBER));
-                }
+            } else if self.dirty() {
+                let n = self.diff().len();
+                let (r, _) = ui.allocate_exact_size(vec2(12.0, 20.0), egui::Sense::hover());
+                crate::skin::led(ui, r.center(), 4.0, w::FIRE, true);
+                ui.label(RichText::new(format!("{n} unsaved")).color(AMBER));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // The pedal's tuner cannot be started or read over USB (checked: no command,
                 // no parameter, no data while it runs). Offer its settings and how to start it.
                 let mut tuner_changes = Vec::new();
-                ui.menu_button("Tuner", |ui| {
+                let tuner_btn = crate::skin::hw_button(ui, "Tuner", vec2(70.0, 30.0), TEAL, false, None);
+                egui::Popup::menu(&tuner_btn).show(|ui| {
                     ui.set_width(300.0);
                     ui.label(RichText::new("Start the tuner on the pedal:").strong());
                     ui.label("Hold SAVE for one second, or hold a footswitch that switches an effect. Press any button to leave.");
@@ -430,17 +444,19 @@ impl App {
                 for (p, v) in tuner_changes {
                     self.set_global(p, v);
                 }
-                if ui.add_enabled(self.edit.is_some(), egui::Button::new("Stage")).on_hover_text("Big, simple view for playing live (F11: full screen, Esc: back)").clicked() {
+                if ui.add_enabled_ui(self.edit.is_some(), |ui| crate::skin::hw_button(ui, "Stage", vec2(70.0, 30.0), TEAL, false, None)).inner.on_hover_text("Big, simple view for playing live (F11: full screen, Esc: back)").clicked() {
                     self.stage = true;
                 }
                 if self.edit.is_some() {
-                    let save = ui.add_enabled(self.dirty(), egui::Button::new(RichText::new("Save").color(Color32::BLACK).strong()).fill(AMBER));
+                    let dirty = self.dirty();
+                    let save = ui.add_enabled_ui(dirty, |ui| crate::skin::hw_button(ui, "Save", vec2(70.0, 30.0), w::FIRE, dirty, None)).inner;
                     if save.clicked()
                         && let Some(s) = self.slot
                     {
                         self.confirm = Some(Confirm::SaveTo(s));
                     }
-                    ui.menu_button("Save as…", |ui| {
+                    let save_as_btn = crate::skin::hw_button(ui, "Save as…", vec2(0.0, 30.0), AMBER, false, None);
+                    egui::Popup::menu(&save_as_btn).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                         ui.label("Slot");
                         ui.add(egui::DragValue::new(&mut self.save_as_slot).range(0..=127).custom_formatter(|v, _| format!("{}", v as u32 + 1)).custom_parser(|s| s.parse::<f64>().ok().map(|v| v - 1.0)));
                         if let Some(n) = self.names.get(self.save_as_slot as usize) {
@@ -455,13 +471,13 @@ impl App {
                     });
                     if self.dirty() {
                         let a = self.showing_a;
-                        if ui.selectable_label(!a, "B · edited").clicked() && a {
+                        if crate::skin::hw_button(ui, "B · edited", vec2(0.0, 30.0), AMBER, false, Some(!a)).clicked() && a {
                             if let (Some(s), Some(e)) = (&self.saved, &self.edit) {
                                 self.send_diff(s, e);
                             }
                             self.showing_a = false;
                         }
-                        if ui.selectable_label(a, "A · saved").clicked() && !a {
+                        if crate::skin::hw_button(ui, "A · saved", vec2(0.0, 30.0), TEAL, false, Some(a)).clicked() && !a {
                             if let (Some(s), Some(e)) = (&self.saved, &self.edit) {
                                 self.send_diff(e, s);
                             }
@@ -475,7 +491,8 @@ impl App {
 
     fn status_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            w::led(ui, self.version.is_some(), TEAL);
+            let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
+            crate::skin::led(ui, r.center(), 4.0, TEAL, self.version.is_some());
             ui.label(RichText::new(&self.status).color(MUTED).size(12.0));
             if self.version.is_none() && ui.small_button("Reconnect").clicked() {
                 self.worker.send(Cmd::Connect);
@@ -644,30 +661,37 @@ impl App {
         // PRE (mono) and POST (stereo) blocks sit in tinted boxes either side of AMP and CAB.
         let section =
             |ui: &mut Ui, title: &str, col: Color32, add: &mut dyn FnMut(&mut Ui)| -> egui::Rect {
-                egui::Frame::new()
-                    .fill(col.gamma_multiply(0.07))
-                    .stroke(Stroke::new(1.0, col.gamma_multiply(0.5)))
-                    .corner_radius(10)
+                let out = egui::Frame::new()
+                    .fill(Color32::from_black_alpha(90))
+                    .corner_radius(8)
                     .inner_margin(egui::Margin {
                         left: 8,
                         right: 8,
-                        top: 4,
+                        top: 5,
                         bottom: 8,
                     })
                     .show(ui, |ui| {
                         ui.vertical(|ui| {
-                            ui.label(RichText::new(title).color(col).size(10.0).strong());
-                            ui.horizontal(|ui| add(ui));
+                            ui.horizontal(|ui| {
+                                let (r, _) =
+                                    ui.allocate_exact_size(vec2(8.0, 12.0), egui::Sense::hover());
+                                crate::skin::led(ui, r.center(), 2.8, col, true);
+                                ui.label(RichText::new(title).color(col).size(10.0).strong());
+                            });
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                add(ui)
+                            });
                         });
-                    })
-                    .response
-                    .rect
+                    });
+                crate::skin::engrave(ui, out.response.rect, Some(col));
+                out.response.rect
             };
         egui::ScrollArea::horizontal()
             .id_salt("chain")
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("IN").color(MUTED).size(11.0));
+                    crate::skin::jack(ui, "IN");
                     pre_box = section(ui, "PRE · MONO", AMBER, &mut |ui| {
                         for b in &pre {
                             let r =
@@ -682,7 +706,7 @@ impl App {
                             &b,
                             &e,
                             self.block == b,
-                            if b == AMP { AMBER } else { TEAL },
+                            if b == AMP { w::FIRE } else { TEAL },
                             &mut pick,
                             &mut toggle,
                         );
@@ -694,7 +718,7 @@ impl App {
                             post_rects.push((*b, r.rect));
                         }
                     });
-                    ui.label(RichText::new("OUT").color(MUTED).size(11.0));
+                    crate::skin::jack(ui, "OUT");
                 });
             });
         ui.label(RichText::new("Click a block to edit · double-click to switch it on/off · blocks with dots in the corner can be dragged (hover one to see where it can go)").color(MUTED).size(11.0));
@@ -834,19 +858,22 @@ impl App {
         };
         let saved = self.saved.clone();
         let b = self.block;
-        ui.horizontal(|ui| {
-            ui.heading(b.name);
-            let on = b.is_on(&e);
-            ui.label(
-                RichText::new(if on { "ON" } else { "BYPASSED" }).color(if on {
-                    AMBER
-                } else {
-                    MUTED
-                }),
-            );
-        });
-        ui.add_space(6.0);
+        let on = b.is_on(&e);
+        let (pre, _) = blocks::chain(&e);
+        let col = if b == AMP {
+            w::FIRE
+        } else if b == CAB || !pre.contains(&b) {
+            TEAL
+        } else {
+            AMBER
+        };
         egui::ScrollArea::vertical().id_salt("insp").show(ui, |ui| {
+            let title = format!(
+                "{}  ·  {}",
+                b.name,
+                if on { "on" } else { "bypassed" }
+            );
+            crate::skin::section(ui, &title, col, on, |ui| {
             let all = b.params();
             // Amp: model picker + knobs.
             if b == AMP {
@@ -860,15 +887,14 @@ impl App {
                         ("Power amp only", &[990, 991, 992, 993]),
                     ];
                     let mut newm = None;
-                    egui::Grid::new("models").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                    egui::Grid::new("models").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
                         for (fam, ids) in families {
                             w::heading(ui, fam);
                             ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
                                 for &id in ids {
                                     let name = params::amp_model_name(id).unwrap_or("?");
-                                    let txt = if cur == id { RichText::new(name).color(Color32::BLACK).strong() } else { RichText::new(name) };
-                                    let btn = egui::Button::new(txt).fill(if cur == id { AMBER } else { RAISED });
-                                    if ui.add(btn).clicked() {
+                                    if crate::skin::hw_button(ui, name, vec2(0.0, 28.0), w::FIRE, cur == id, None).clicked() {
                                         newm = Some(id);
                                     }
                                 }
@@ -886,7 +912,7 @@ impl App {
                         if let Some(p) = b.param(name) {
                             let mut v = blocks::value(&e, Some(p));
                             let ghost = saved.as_ref().map(|s| blocks::value(s, Some(p)));
-                            if w::knob(ui, p, &mut v, ghost).changed() {
+                            if w::knob_colored(ui, p, &mut v, ghost, 1.0, None, w::FIRE).changed() {
                                 self.set_preset_param(p, v);
                             }
                         }
@@ -916,122 +942,127 @@ impl App {
             for (p, v) in changes {
                 self.set_preset_param(p, v);
             }
+            });
         });
     }
 
     fn changes_panel(&mut self, ui: &mut Ui) {
-        w::heading(ui, "Changes since save");
         let d = self.diff();
-        if d.is_empty() {
-            ui.label(RichText::new("None").color(MUTED));
-        }
-        let mut revert = None;
-        for (p, old, new) in &d {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(params::group_name(p.group))
-                        .color(MUTED)
-                        .size(11.0),
-                );
-                ui.label(p.name.trim());
-                ui.label(
-                    RichText::new(format!("{} to {}", p.format(*old), p.format(*new)))
-                        .monospace()
-                        .color(AMBER),
-                );
-                if ui
-                    .small_button("Undo")
-                    .on_hover_text("Back to the saved value")
-                    .clicked()
-                {
-                    revert = Some((*p, *old));
-                }
-            });
-        }
-        if let Some((p, v)) = revert {
-            self.set_preset_param(p, v);
-        }
-        if !d.is_empty()
-            && ui.button("Revert all").clicked()
-            && let (Some(s), Some(e)) = (self.saved.clone(), &self.edit)
-        {
-            self.send_diff(e, &s);
-            self.edit = Some(s);
-        }
-        ui.add_space(12.0);
+        let dirty = !d.is_empty();
+        crate::skin::section(ui, "Changes since save", AMBER, dirty, |ui| {
+            if d.is_empty() {
+                ui.label(RichText::new("None").color(MUTED));
+            }
+            let mut revert = None;
+            for (p, old, new) in &d {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(params::group_name(p.group))
+                            .color(MUTED)
+                            .size(11.0),
+                    );
+                    ui.label(p.name.trim());
+                    ui.label(
+                        RichText::new(format!("{} to {}", p.format(*old), p.format(*new)))
+                            .monospace()
+                            .color(AMBER),
+                    );
+                    if ui
+                        .small_button("Undo")
+                        .on_hover_text("Back to the saved value")
+                        .clicked()
+                    {
+                        revert = Some((*p, *old));
+                    }
+                });
+            }
+            if let Some((p, v)) = revert {
+                self.set_preset_param(p, v);
+            }
+            if !d.is_empty()
+                && ui.button("Revert all").clicked()
+                && let (Some(s), Some(e)) = (self.saved.clone(), &self.edit)
+            {
+                self.send_diff(e, &s);
+                self.edit = Some(s);
+            }
+        });
+        ui.add_space(10.0);
         if let Some(slot) = self.slot {
-            w::heading(ui, "Preset");
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.rename_to)
-                        .char_limit(preset::PRESET_NAME_LEN)
-                        .desired_width(150.0),
-                );
-                if ui.button("Rename").clicked() {
-                    let n = preset::clean_name(&self.rename_to, preset::PRESET_NAME_LEN);
-                    if let Some(e) = self.edit.as_mut() {
-                        e.name.clone_from(&n);
+            crate::skin::section(ui, "Preset", w::STEEL, true, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.rename_to)
+                            .char_limit(preset::PRESET_NAME_LEN)
+                            .desired_width(150.0),
+                    );
+                    if ui.button("Rename").clicked() {
+                        let n = preset::clean_name(&self.rename_to, preset::PRESET_NAME_LEN);
+                        if let Some(e) = self.edit.as_mut() {
+                            e.name.clone_from(&n);
+                        }
+                        if let Some(s) = self.saved.as_mut() {
+                            s.name.clone_from(&n);
+                        }
+                        if let Some(x) = self.names.get_mut(slot as usize) {
+                            x.clone_from(&n);
+                        }
+                        self.worker.send(Cmd::Rename(slot, n));
                     }
-                    if let Some(s) = self.saved.as_mut() {
-                        s.name.clone_from(&n);
+                });
+                ui.horizontal(|ui| {
+                    let export = ui.button("Export .pre…").clicked()
+                        || (self.export_pending && self.cab_known);
+                    if export && !self.cab_known {
+                        // A .pre carries the cabinet IR: read it first, then come back here.
+                        self.export_pending = true;
+                        self.request_cab();
+                    } else if export {
+                        self.export_pending = false;
+                        if let Some(e) = &self.edit
+                            && let Some(path) = rfd::FileDialog::new()
+                                .add_filter("Preset", &["pre"])
+                                .set_file_name(format!("{}.pre", e.name))
+                                .save_file()
+                        {
+                            let r = std::fs::write(&path, e.to_file(slot as u16).to_text());
+                            self.log.push(match r {
+                                Ok(()) => format!("Exported to {}", path.display()),
+                                Err(x) => format!("Error: {x}"),
+                            });
+                        }
                     }
-                    if let Some(x) = self.names.get_mut(slot as usize) {
-                        x.clone_from(&n);
-                    }
-                    self.worker.send(Cmd::Rename(slot, n));
-                }
-            });
-            ui.horizontal(|ui| {
-                let export =
-                    ui.button("Export .pre…").clicked() || (self.export_pending && self.cab_known);
-                if export && !self.cab_known {
-                    // A .pre carries the cabinet IR: read it first, then come back here.
-                    self.export_pending = true;
-                    self.request_cab();
-                } else if export {
-                    self.export_pending = false;
-                    if let Some(e) = &self.edit
+                    if ui
+                        .button("Import .pre…")
+                        .on_hover_text("Loads into the editor; Save writes it to the pedal")
+                        .clicked()
                         && let Some(path) = rfd::FileDialog::new()
                             .add_filter("Preset", &["pre"])
-                            .set_file_name(format!("{}.pre", e.name))
-                            .save_file()
+                            .pick_file()
                     {
-                        let r = std::fs::write(&path, e.to_file(slot as u16).to_text());
-                        self.log.push(match r {
-                            Ok(()) => format!("Exported to {}", path.display()),
-                            Err(x) => format!("Error: {x}"),
-                        });
-                    }
-                }
-                if ui
-                    .button("Import .pre…")
-                    .on_hover_text("Loads into the editor; Save writes it to the pedal")
-                    .clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Preset", &["pre"])
-                        .pick_file()
-                {
-                    match std::fs::read_to_string(&path)
-                        .map_err(|e| e.to_string())
-                        .and_then(|t| {
-                            kindling_core::datafile::DataFile::parse(&t).map_err(|e| e.to_string())
-                        }) {
-                        Ok(f) => match Preset::from_file(&f) {
-                            Some(p) => {
-                                if let Some(cur) = &self.edit {
-                                    self.send_diff(cur, &p);
+                        match std::fs::read_to_string(&path)
+                            .map_err(|e| e.to_string())
+                            .and_then(|t| {
+                                kindling_core::datafile::DataFile::parse(&t)
+                                    .map_err(|e| e.to_string())
+                            }) {
+                            Ok(f) => match Preset::from_file(&f) {
+                                Some(p) => {
+                                    if let Some(cur) = &self.edit {
+                                        self.send_diff(cur, &p);
+                                    }
+                                    self.edit = Some(p);
+                                    self.cab_known = true;
+                                    self.cab_changed = true;
+                                    self.log
+                                        .push("Imported preset: press Save to store it".into());
                                 }
-                                self.edit = Some(p);
-                                self.cab_known = true;
-                                self.cab_changed = true;
-                                self.log
-                                    .push("Imported preset: press Save to store it".into());
-                            }
-                            None => self.log.push("Error: not a preset file".into()),
-                        },
-                        Err(x) => self.log.push(format!("Error: {x}")),
+                                None => self.log.push("Error: not a preset file".into()),
+                            },
+                            Err(x) => self.log.push(format!("Error: {x}")),
+                        }
                     }
-                }
+                });
             });
         }
         ui.add_space(12.0);
@@ -1056,22 +1087,24 @@ impl App {
         self.request_cab();
         ui.columns(2, |cols| {
             let ui = &mut cols[0];
-            w::heading(ui, "User cabinet slots");
+            let n_cabs = self.user_cabs.len();
+            crate::skin::section(ui, &format!("User cabinet slots  ·  {n_cabs}/32"), TEAL, n_cabs > 0, |ui| {
             if self.user_cabs.is_empty()
                 && ui.button("Read user cabinets").clicked() {
                     self.worker.send(Cmd::LoadUserCabs);
                 }
             egui::ScrollArea::vertical().id_salt("cabs").max_height(420.0).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
                 for (i, c) in self.user_cabs.iter().enumerate() {
                     let empty = c.name.starts_with("User Cab");
-                    let t = RichText::new(format!("{:2}  {}", i + 1, if empty { "(empty)" } else { &c.name })).monospace().color(if empty { MUTED } else { TEXT });
-                    if ui.selectable_label(self.cab_slot == i, t).clicked() {
+                    if crate::skin::preset_row(ui, i + 1, c.name.trim(), self.cab_slot == i, empty).clicked() {
                         self.cab_slot = i;
                     }
                 }
             });
-            ui.add_space(8.0);
-            w::heading(ui, "Import an IR");
+            });
+            ui.add_space(10.0);
+            crate::skin::section(ui, "Import an IR", w::STEEL, self.import.is_some(), |ui| {
             ui.label(RichText::new("WAV or AIFF, mono or stereo, any sample rate. Converted to the pedal's format: 48 kHz, 1024 samples per channel (21 ms).").color(MUTED));
             if ui.button("Choose file…").clicked()
                 && let Some(path) = rfd::FileDialog::new().add_filter("Impulse response", &["wav", "aif", "aiff"]).pick_file()
@@ -1121,9 +1154,10 @@ impl App {
                     }
                 }
             });
+            });
 
             let ui = &mut cols[1];
-            w::heading(ui, "Frequency response (left channel)");
+            crate::skin::section(ui, "Frequency response (left channel)", TEAL, true, |ui| {
             let mut curves: Vec<(String, Color32, Vec<(f32, f32)>)> = Vec::new();
             if let Some(e) = &self.edit {
                 if self.cab_known {
@@ -1141,6 +1175,7 @@ impl App {
                 ui.label(RichText::new(name).color(*col));
             }
             response_plot(ui, &curves);
+            });
         });
     }
 
@@ -1384,7 +1419,7 @@ impl App {
             let c = &mut cols[1 % n];
             w::card(c, "Restore", |ui| self.restore_card(ui));
             c.add_space(10.0);
-            w::card(&mut cols[2 % n], "Firmware", |ui| {
+            crate::skin::section(&mut cols[2 % n], "Firmware", MUTED, false, |ui| {
                 ui.label(RichText::new("Not implemented yet.").color(MUTED));
             });
         });
@@ -1572,27 +1607,55 @@ impl App {
                 go = self.step_preset(-1);
             }
             let slot = self.slot.unwrap_or(0);
-            let title = format!(
-                "{:03}  {}{}",
-                slot + 1,
-                e.name,
-                if self.dirty() { "  *" } else { "" }
-            );
             let width = (ui.available_width() - 84.0 - 280.0).max(300.0);
-            ui.scope(|ui| {
-                ui.spacing_mut().interact_size.y = 84.0;
-                egui::ComboBox::from_id_salt("stage-preset")
-                    .width(width)
-                    .height(600.0)
-                    .selected_text(RichText::new(title).size(40.0).strong())
-                    .show_ui(ui, |ui| {
+            let (rect, resp) = ui.allocate_exact_size(vec2(width, 84.0), egui::Sense::click());
+            crate::skin::lcd(ui, rect, AMBER);
+            crate::skin::glow_text(
+                ui,
+                egui::pos2(rect.left() + 18.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                &format!("{:03}", slot + 1),
+                egui::FontId::monospace(40.0),
+                TEAL,
+            );
+            crate::skin::glow_text(
+                ui,
+                egui::pos2(rect.left() + 118.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                &format!("{}{}", e.name.trim(), if self.dirty() { " *" } else { "" }),
+                egui::FontId::monospace(42.0),
+                AMBER,
+            );
+            // A drawn "open list" triangle at the right.
+            let c = egui::pos2(rect.right() - 28.0, rect.center().y);
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![
+                    c + vec2(-9.0, -5.0),
+                    c + vec2(9.0, -5.0),
+                    c + vec2(0.0, 6.0),
+                ],
+                if resp.hovered() { AMBER } else { MUTED },
+                Stroke::NONE,
+            ));
+            egui::Popup::menu(&resp).width(width).show(|ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(600.0)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
                         for (i, n) in self.names.iter().enumerate() {
                             if preset::is_empty_name(n) {
                                 continue;
                             }
-                            let t = RichText::new(format!("{:03}  {n}", i + 1)).size(20.0);
-                            if ui.selectable_label(self.slot == Some(i as u8), t).clicked() {
+                            let r = crate::skin::preset_row(
+                                ui,
+                                i + 1,
+                                n.trim(),
+                                self.slot == Some(i as u8),
+                                false,
+                            );
+                            if r.clicked() {
                                 go = Some(i as u8);
+                                ui.close();
                             }
                         }
                     });
@@ -1601,29 +1664,36 @@ impl App {
                 go = self.step_preset(1);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("Exit stage").size(18.0))
-                            .min_size(vec2(130.0, 48.0)),
-                    )
-                    .clicked()
+                if crate::skin::hw_button_font(
+                    ui,
+                    "Exit stage",
+                    vec2(130.0, 52.0),
+                    18.0,
+                    TEAL,
+                    false,
+                    None,
+                )
+                .clicked()
                 {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
                     self.stage = false;
                 }
                 // Red while there are unsaved tweaks; one click saves to this slot, no dialog.
                 let dirty = self.dirty();
-                let red = Color32::from_rgb(0xD9, 0x4A, 0x3F);
-                let save =
-                    egui::Button::new(RichText::new("Save").size(18.0).strong().color(if dirty {
-                        Color32::WHITE
-                    } else {
-                        MUTED
-                    }))
-                    .fill(if dirty { red } else { RAISED })
-                    .min_size(vec2(110.0, 48.0));
+                let red = Color32::from_rgb(0xE0, 0x3E, 0x32);
                 if ui
-                    .add_enabled(dirty, save)
+                    .add_enabled_ui(dirty, |ui| {
+                        crate::skin::hw_button_font(
+                            ui,
+                            "Save",
+                            vec2(110.0, 52.0),
+                            18.0,
+                            red,
+                            dirty,
+                            Some(dirty),
+                        )
+                    })
+                    .inner
                     .on_hover_text("Save the tweaks to this preset (Ctrl+S)")
                     .clicked()
                     && let Some(s) = self.slot
@@ -1991,8 +2061,17 @@ fn stage_knobs(code: &str) -> &'static [&'static str] {
 
 /// A big square button with a drawn triangle (font-independent).
 fn nav_button(ui: &mut Ui, size: egui::Vec2, right: bool) -> egui::Response {
-    let r = ui.add_sized(size, egui::Button::new(""));
-    let c = r.rect.center();
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    crate::skin::button_face(ui, rect, &r, AMBER, false);
+    let c = rect.center()
+        + vec2(
+            0.0,
+            if r.is_pointer_button_down_on() {
+                1.0
+            } else {
+                0.0
+            },
+        );
     let d = if right { 1.0 } else { -1.0 };
     let pts = vec![
         egui::pos2(c.x + 14.0 * d, c.y),
@@ -2048,37 +2127,26 @@ fn chip(
     } else {
         format!("{}\n{}", b.code, if on { "on" } else { "off" })
     };
-    let text = RichText::new(label)
-        .color(if on { TEXT } else { MUTED })
-        .size(12.0);
-    let mut btn = egui::Button::new(text).fill(if selected {
-        Color32::from_rgb(0x22, 0x26, 0x2B)
-    } else {
-        RAISED
-    });
-    btn = btn.stroke(if selected {
-        Stroke::new(2.0, color)
-    } else if on {
-        Stroke::new(1.0, color.gamma_multiply(0.6))
-    } else {
-        Stroke::new(1.0, LINE)
-    });
     let movable = b.mobility() != blocks::Mobility::Fixed;
-    let btn = btn.min_size(vec2(
-        if b.code == "AMP" || b.code == "CAB" {
+    let big = b.code == "AMP" || b.code == "CAB";
+    let size = vec2(
+        if big {
             110.0
         } else if movable {
             60.0
         } else {
-            50.0
+            52.0
         },
         46.0,
-    ));
-    let r = ui.add(if movable {
-        btn.sense(egui::Sense::click_and_drag())
+    );
+    let sense = if movable {
+        egui::Sense::click_and_drag()
     } else {
-        btn
-    });
+        egui::Sense::click()
+    };
+    let (rect, r) = ui.allocate_exact_size(size, sense);
+    let (code, sub) = label.split_once('\n').unwrap_or((&label, ""));
+    crate::skin::chain_chip(ui, rect, &r, code, sub, on, selected, color);
     if movable && r.dragged() {
         r.dnd_set_drag_payload(*b);
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -2089,7 +2157,7 @@ fn chip(
                 egui::Id::unique("drag-chip"),
             ));
             let rect = egui::Rect::from_center_size(pos, vec2(56.0, 30.0));
-            painter.rect_filled(rect, 6.0, RAISED);
+            painter.rect_filled(rect, 6.0, Color32::from_rgb(0x2A, 0x2E, 0x33));
             painter.rect_stroke(rect, 6.0, Stroke::new(2.0, color), egui::StrokeKind::Inside);
             painter.text(
                 pos,
@@ -2107,8 +2175,13 @@ fn chip(
         let c = r.rect.right_top() + vec2(-6.0, 7.0);
         for dx in [0.0, 4.0] {
             for dy in [0.0, 4.0, 8.0] {
+                ui.painter().circle_filled(
+                    c + vec2(dx - 2.0, dy + 1.0),
+                    1.2,
+                    Color32::from_black_alpha(200),
+                );
                 ui.painter()
-                    .circle_filled(c + vec2(dx - 2.0, dy), 1.2, MUTED);
+                    .circle_filled(c + vec2(dx - 2.0, dy), 1.1, Color32::from_gray(120));
             }
         }
     }
@@ -2135,8 +2208,9 @@ fn chip(
 fn response_plot(ui: &mut Ui, curves: &[(String, Color32, Vec<(f32, f32)>)]) {
     let width = ui.available_width().max(200.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 280.0), egui::Sense::hover());
+    crate::skin::lcd(ui, rect, TEAL);
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, 6.0, RAISED);
+    let grid = Stroke::new(1.0, TEAL.gamma_multiply(0.10));
     let x = |hz: f32| rect.left() + rect.width() * (hz / 20.0).log10() / 3.0;
     let range = 48.0;
     for hz in [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0] {
@@ -2145,7 +2219,7 @@ fn response_plot(ui: &mut Ui, curves: &[(String, Color32, Vec<(f32, f32)>)]) {
                 egui::pos2(x(hz), rect.top()),
                 egui::pos2(x(hz), rect.bottom()),
             ],
-            Stroke::new(1.0, LINE),
+            grid,
         );
         let t = if hz >= 1000.0 {
             format!("{}k", hz / 1000.0)
@@ -2164,7 +2238,7 @@ fn response_plot(ui: &mut Ui, curves: &[(String, Color32, Vec<(f32, f32)>)]) {
         let y = rect.top() + rect.height() * db as f32 / range;
         p.line_segment(
             [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
-            Stroke::new(1.0, LINE),
+            grid,
         );
     }
     for (_, col, pts) in curves {
@@ -2178,7 +2252,15 @@ fn response_plot(ui: &mut Ui, curves: &[(String, Color32, Vec<(f32, f32)>)]) {
                 )
             })
             .collect();
-        p.add(egui::Shape::line(line, Stroke::new(2.0, *col)));
+        p.add(egui::Shape::line(
+            line.clone(),
+            Stroke::new(7.0, col.gamma_multiply(0.10)),
+        ));
+        p.add(egui::Shape::line(
+            line.clone(),
+            Stroke::new(4.0, col.gamma_multiply(0.22)),
+        ));
+        p.add(egui::Shape::line(line, Stroke::new(1.8, *col)));
     }
     p.text(
         rect.left_top() + vec2(6.0, 4.0),
