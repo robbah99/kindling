@@ -528,63 +528,66 @@ impl App {
     // ---------------------------------------------------------------- presets
 
     fn preset_list(&mut self, ui: &mut Ui) {
-        w::heading(ui, "Presets");
-        ui.add(
-            egui::TextEdit::singleline(&mut self.filter)
-                .hint_text("Search…")
-                .desired_width(f32::INFINITY),
-        );
-        ui.add_space(4.0);
         let f = self.filter.to_lowercase();
         let mut clicked = None;
         let mut swap = None;
         let mut clear = None;
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                for (i, n) in self.names.iter().enumerate() {
-                    if !f.is_empty()
-                        && !n.to_lowercase().contains(&f)
-                        && !(i + 1).to_string().starts_with(&f)
-                    {
-                        continue;
-                    }
-                    let sel = self.slot == Some(i as u8);
-                    let empty = preset::is_empty_name(n);
-                    let text = RichText::new(format!("{:03}  {n}", i + 1))
-                        .color(if sel {
-                            AMBER
-                        } else if empty {
-                            MUTED
-                        } else {
-                            TEXT
-                        })
-                        .monospace();
-                    let r = ui.add(
-                        egui::Button::selectable(sel, text)
-                            .right_text("")
-                            .min_size(vec2(ui.available_width(), 22.0)),
-                    );
-                    if r.clicked() {
-                        clicked = Some(i as u8);
-                    }
-                    r.context_menu(|ui| {
-                        if ui.button("Clear (make Empty)…").clicked() {
-                            clear = Some(i as u8);
-                            ui.close();
-                        }
-                        ui.separator();
-                        if i > 0 && ui.button("Move up").clicked() {
-                            swap = Some((i as u8, i as u8 - 1));
-                            ui.close();
-                        }
-                        if i < 127 && ui.button("Move down").clicked() {
-                            swap = Some((i as u8, i as u8 + 1));
-                            ui.close();
+        let used = self
+            .names
+            .iter()
+            .filter(|n| !preset::is_empty_name(n))
+            .count();
+        let filter = &mut self.filter;
+        let names = &self.names;
+        let slot = self.slot;
+        crate::skin::section(
+            ui,
+            &format!("Presets  ·  {used}/128"),
+            w::STEEL,
+            true,
+            |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(filter)
+                        .hint_text("Search name or number…")
+                        .desired_width(f32::INFINITY),
+                );
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        for (i, n) in names.iter().enumerate() {
+                            if !f.is_empty()
+                                && !n.to_lowercase().contains(&f)
+                                && !(i + 1).to_string().starts_with(&f)
+                            {
+                                continue;
+                            }
+                            let sel = slot == Some(i as u8);
+                            let empty = preset::is_empty_name(n);
+                            let r = crate::skin::preset_row(ui, i + 1, n.trim(), sel, empty);
+                            if r.clicked() {
+                                clicked = Some(i as u8);
+                            }
+                            r.context_menu(|ui| {
+                                if ui.button("Clear (make Empty)…").clicked() {
+                                    clear = Some(i as u8);
+                                    ui.close();
+                                }
+                                ui.separator();
+                                if i > 0 && ui.button("Move up").clicked() {
+                                    swap = Some((i as u8, i as u8 - 1));
+                                    ui.close();
+                                }
+                                if i < 127 && ui.button("Move down").clicked() {
+                                    swap = Some((i as u8, i as u8 + 1));
+                                    ui.close();
+                                }
+                            });
                         }
                     });
-                }
-            });
+            },
+        );
         if let Some(s) = clicked {
             self.select_preset(s);
         }

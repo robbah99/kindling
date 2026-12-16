@@ -379,3 +379,86 @@ pub fn tile(ui: &mut Ui, size: Vec2, code: &str, on: bool, col: Color32) -> egui
     );
     resp
 }
+
+/// One row of the preset list: an LCD-style number, the name, and an LED that
+/// lights on the current preset. Empty presets are dimmed.
+pub fn preset_row(ui: &mut Ui, num: usize, name: &str, sel: bool, empty: bool) -> egui::Response {
+    const AMBER: Color32 = crate::widgets::AMBER;
+    let h = 28.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), egui::Sense::click());
+    if !ui.is_rect_visible(rect) {
+        return resp;
+    }
+    let p = ui.painter();
+    let cr = egui::CornerRadius::same(5);
+    let hot = resp.hovered();
+    let face = if sel {
+        AMBER.gamma_multiply(0.16)
+    } else if hot {
+        Color32::from_white_alpha(10)
+    } else if num % 2 == 0 {
+        Color32::from_black_alpha(35)
+    } else {
+        Color32::TRANSPARENT
+    };
+    p.rect_filled(rect, cr, face);
+    if sel {
+        p.rect_stroke(
+            rect,
+            cr,
+            Stroke::new(1.0, AMBER.gamma_multiply(0.6)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // LED.
+    let led_c = pos2(rect.left() + 10.0, rect.center().y);
+    led(ui, led_c, 3.5, AMBER, sel);
+    // Number in a small recessed display.
+    let badge = Rect::from_min_size(
+        pos2(rect.left() + 20.0, rect.top() + 4.0),
+        vec2(38.0, h - 8.0),
+    );
+    p.rect_filled(
+        badge,
+        egui::CornerRadius::same(4),
+        Color32::from_black_alpha(150),
+    );
+    p.rect_stroke(
+        badge,
+        egui::CornerRadius::same(4),
+        Stroke::new(1.0, Color32::from_white_alpha(12)),
+        egui::StrokeKind::Outside,
+    );
+    let num_col = if sel {
+        AMBER
+    } else if empty {
+        Color32::from_rgb(0x3E, 0x5E, 0x5A)
+    } else {
+        crate::widgets::TEAL
+    };
+    p.text(
+        badge.center(),
+        egui::Align2::CENTER_CENTER,
+        format!("{num:03}"),
+        egui::FontId::monospace(13.0),
+        num_col,
+    );
+    let name_col = if sel {
+        Color32::from_rgb(0xFF, 0xD9, 0xA0)
+    } else if empty {
+        Color32::from_gray(95)
+    } else if hot {
+        Color32::WHITE
+    } else {
+        crate::widgets::TEXT
+    };
+    let text = if empty { "— empty —" } else { name };
+    p.text(
+        pos2(badge.right() + 10.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        egui::FontId::proportional(if empty { 13.0 } else { 15.0 }),
+        name_col,
+    );
+    resp
+}
