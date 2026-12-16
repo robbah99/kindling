@@ -4,15 +4,18 @@ use std::fs::File;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use clap::{Parser, Subcommand};
 use kindling_core::backup::{self, Backup};
-use kindling_core::params;
 use kindling_core::editor;
+use kindling_core::params;
 use kindling_core::preset::Preset;
 use kindling_core::protocol::{Device, Seg, hid::HidTransport};
-use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(version, about = "Kindling command-line tool for the Atomic AmpliFire (unofficial)")]
+#[command(
+    version,
+    about = "Kindling command-line tool for the Atomic AmpliFire (unofficial)"
+)]
 struct Cli {
     /// Print every USB packet to stderr.
     #[arg(long, global = true)]
@@ -183,15 +186,23 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("ready:          {}", d.ping().map_err(e)?);
             let v = d.version().map_err(e)?;
             println!("DSP firmware:   {}.{}.{}", v.dsp[0], v.dsp[1], v.dsp[2]);
-            println!("System fw:      {}.{}.{}", v.system[0], v.system[1], v.system[2]);
+            println!(
+                "System fw:      {}.{}.{}",
+                v.system[0], v.system[1], v.system[2]
+            );
             println!("model:          {} (subtype {:?})", v.model(), v.subtype);
-            println!("current preset: {}", d.current_preset().map_err(e)? as u16 + 1);
+            println!(
+                "current preset: {}",
+                d.current_preset().map_err(e)? as u16 + 1
+            );
         }
         Cmd::Presets => {
             let mut d = open(cli.trace)?;
             for n in 0..backup::PRESETS {
                 let b = d.read_segment(Seg::PresetName, n).map_err(e)?;
-                let name = kindling_core::datafile::words_to_string(&kindling_core::protocol::bytes_to_words(&b));
+                let name = kindling_core::datafile::words_to_string(
+                    &kindling_core::protocol::bytes_to_words(&b),
+                );
                 println!("{:3}  {name}", n + 1);
             }
         }
@@ -199,32 +210,63 @@ fn run(cli: Cli) -> Result<(), String> {
             let mut d = open(cli.trace)?;
             let f = backup::read_preset(&mut d, n - 1).map_err(e)?;
             let p = Preset::from_file(&f).ok_or("unexpected preset layout")?;
-            println!("name: {}\ncab:  {} (stereo IR, 2 x {} samples @ 48 kHz)", p.name, p.cab_name, p.cab_ir.left.len());
+            println!(
+                "name: {}\ncab:  {} (stereo IR, 2 x {} samples @ 48 kHz)",
+                p.name,
+                p.cab_name,
+                p.cab_ir.left.len()
+            );
             print_params(&p.params, params::Scope::Preset);
         }
         Cmd::Globals => {
             let b = open(cli.trace)?.read_segment(Seg::Globals, 0).map_err(e)?;
             let w = kindling_core::protocol::bytes_to_words(&b);
-            print_params(&kindling_core::datafile::words_to_params(&w), params::Scope::Global);
+            print_params(
+                &kindling_core::datafile::words_to_params(&w),
+                params::Scope::Global,
+            );
         }
         Cmd::Set { name, value } => {
             let p = match params::find(&name).as_slice() {
                 [p] => *p,
-                [] => return Err(format!("no parameter named '{name}' (see `kindling-cli params`)")),
+                [] => {
+                    return Err(format!(
+                        "no parameter named '{name}' (see `kindling-cli params`)"
+                    ));
+                }
                 many => {
-                    let opts: Vec<String> = many.iter().map(|p| format!("{}/{}", params::group_name(p.group), p.name.trim())).collect();
+                    let opts: Vec<String> = many
+                        .iter()
+                        .map(|p| format!("{}/{}", params::group_name(p.group), p.name.trim()))
+                        .collect();
                     return Err(format!("'{name}' is ambiguous: {}", opts.join(", ")));
                 }
             };
             let v = p.parse(&value).ok_or_else(|| {
                 if p.labels.is_empty() {
-                    format!("value out of range {}..{}", p.format(p.min as f32), p.format(p.max as f32))
+                    format!(
+                        "value out of range {}..{}",
+                        p.format(p.min as f32),
+                        p.format(p.max as f32)
+                    )
                 } else {
-                    format!("choose one of: {}", p.labels.iter().map(|l| l.trim()).collect::<Vec<_>>().join(", "))
+                    format!(
+                        "choose one of: {}",
+                        p.labels
+                            .iter()
+                            .map(|l| l.trim())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
                 }
             })?;
             open(cli.trace)?.set_param(p.key, v).map_err(e)?;
-            println!("{}/{} = {}", params::group_name(p.group), p.name.trim(), p.format(v));
+            println!(
+                "{}/{} = {}",
+                params::group_name(p.group),
+                p.name.trim(),
+                p.format(v)
+            );
         }
         Cmd::Params { scope } => {
             for p in params::all() {
@@ -239,15 +281,28 @@ fn run(cli: Cli) -> Result<(), String> {
                 let range = if p.labels.is_empty() {
                     format!("{} .. {}", p.format(p.min as f32), p.format(p.max as f32))
                 } else {
-                    p.labels.iter().map(|l| l.trim()).collect::<Vec<_>>().join(" | ")
+                    p.labels
+                        .iter()
+                        .map(|l| l.trim())
+                        .collect::<Vec<_>>()
+                        .join(" | ")
                 };
-                println!("{sc:6} {:18} {:14} key {:3} id {:3}  {range}", params::group_name(p.group), p.name.trim(), p.key, p.id.unwrap_or(0));
+                println!(
+                    "{sc:6} {:18} {:14} key {:3} id {:3}  {range}",
+                    params::group_name(p.group),
+                    p.name.trim(),
+                    p.key,
+                    p.id.unwrap_or(0)
+                );
             }
         }
         Cmd::Select { n } => open(cli.trace)?.select_preset(n - 1).map_err(e)?,
         Cmd::SetParam { id, value } => open(cli.trace)?.set_param(id, value).map_err(e)?,
         Cmd::Raw { seg, index } => {
-            let seg = all_segs().into_iter().find(|s| *s as u8 == seg).ok_or("unknown segment type")?;
+            let seg = all_segs()
+                .into_iter()
+                .find(|s| *s as u8 == seg)
+                .ok_or("unknown segment type")?;
             let b = open(cli.trace)?.read_segment(seg, index).map_err(e)?;
             for (i, c) in b.chunks(16).enumerate() {
                 println!("{:04x}  {:02x?}", i * 16, c);
@@ -264,15 +319,34 @@ fn run(cli: Cli) -> Result<(), String> {
             let b = Backup::read(File::open(&file).map_err(|e| e.to_string())?)?;
             for (name, f) in &b.files {
                 let ok = f.segments.iter().all(|s| s.crc_ok());
-                let extra = Preset::from_file(f).map(|p| format!("{} / {}", p.name, p.cab_name)).unwrap_or_default();
+                let extra = Preset::from_file(f)
+                    .map(|p| format!("{} / {}", p.name, p.cab_name))
+                    .unwrap_or_default();
                 println!("{name:32} {} {extra}", if ok { "ok " } else { "BAD" });
             }
         }
-        Cmd::Restore { file, presets, cabs, globals, allow_foreign_globals, safety_backup, commit_each, yes } => {
+        Cmd::Restore {
+            file,
+            presets,
+            cabs,
+            globals,
+            allow_foreign_globals,
+            safety_backup,
+            commit_each,
+            yes,
+        } => {
             let b = Backup::read(File::open(&file).map_err(|e| e.to_string())?)?;
             let parts = backup::RestoreParts {
-                presets: presets.as_deref().map(|s| slots(s, backup::PRESETS)).transpose()?.unwrap_or_default(),
-                cabs: cabs.as_deref().map(|s| slots(s, backup::USER_CABS)).transpose()?.unwrap_or_default(),
+                presets: presets
+                    .as_deref()
+                    .map(|s| slots(s, backup::PRESETS))
+                    .transpose()?
+                    .unwrap_or_default(),
+                cabs: cabs
+                    .as_deref()
+                    .map(|s| slots(s, backup::USER_CABS))
+                    .transpose()?
+                    .unwrap_or_default(),
                 globals,
             };
             if parts.presets.is_empty() && parts.cabs.is_empty() && !parts.globals {
@@ -281,24 +355,43 @@ fn run(cli: Cli) -> Result<(), String> {
             let mut d = open(cli.trace)?;
             let pedal_ids: Option<Vec<u32>> = if parts.globals {
                 let g = d.read_segment(Seg::Globals, 0).map_err(e)?;
-                Some(kindling_core::datafile::words_to_params(&kindling_core::protocol::bytes_to_words(&g)).iter().map(|&(id, _)| id).collect())
+                Some(
+                    kindling_core::datafile::words_to_params(
+                        &kindling_core::protocol::bytes_to_words(&g),
+                    )
+                    .iter()
+                    .map(|&(id, _)| id)
+                    .collect(),
+                )
             } else {
                 None
             };
             let mut fatal = false;
             for i in backup::check_restore(&b, &parts, pedal_ids.as_deref()) {
-                let warn_only = matches!(i, backup::RestoreIssue::ForeignGlobals { .. }) && allow_foreign_globals;
+                let warn_only = matches!(i, backup::RestoreIssue::ForeignGlobals { .. })
+                    && allow_foreign_globals;
                 eprintln!("{}: {i}", if warn_only { "warning" } else { "error" });
                 fatal |= !warn_only;
             }
             if fatal {
                 return Err("backup check failed, nothing was written".into());
             }
-            let list = |v: &[u16]| v.iter().map(|n| (n + 1).to_string()).collect::<Vec<_>>().join(",");
+            let list = |v: &[u16]| {
+                v.iter()
+                    .map(|n| (n + 1).to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
             println!("plan, from {}:", file.display());
             for &n in &parts.presets {
-                let to = Preset::from_file(b.get(&format!("Atomic_Amplifire_{n}.pre")).unwrap()).map(|p| p.name).unwrap_or_default();
-                let from = kindling_core::datafile::words_to_string(&kindling_core::protocol::bytes_to_words(&d.read_segment(Seg::PresetName, n).map_err(e)?));
+                let to = Preset::from_file(b.get(&format!("Atomic_Amplifire_{n}.pre")).unwrap())
+                    .map(|p| p.name)
+                    .unwrap_or_default();
+                let from = kindling_core::datafile::words_to_string(
+                    &kindling_core::protocol::bytes_to_words(
+                        &d.read_segment(Seg::PresetName, n).map_err(e)?,
+                    ),
+                );
                 println!("  preset {:3}: {from:16} -> {to}", n + 1);
             }
             if !parts.cabs.is_empty() {
@@ -312,19 +405,26 @@ fn run(cli: Cli) -> Result<(), String> {
                 return Ok(());
             }
             let safety = safety_backup.unwrap_or_else(|| {
-                let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                let t = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
                 PathBuf::from(format!("backups/pre-restore-{t}.abu"))
             });
             if let Some(dir) = safety.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
             eprintln!("saving what will be overwritten to {}", safety.display());
-            let sb = backup::backup_parts(&mut d, &parts, |i, n| eprint!("\r  {i}/{n}")).map_err(e)?;
+            let sb =
+                backup::backup_parts(&mut d, &parts, |i, n| eprint!("\r  {i}/{n}")).map_err(e)?;
             eprintln!();
             sb.write(File::create(&safety).map_err(|e| e.to_string())?)?;
             let current = d.current_preset().map_err(e)?;
             d.defer_commits = !commit_each;
-            backup::restore_device(&mut d, &b, &parts, |i, n, what| eprint!("\r  restoring {i}/{n} {what}        ")).map_err(e)?;
+            backup::restore_device(&mut d, &b, &parts, |i, n, what| {
+                eprint!("\r  restoring {i}/{n} {what}        ")
+            })
+            .map_err(e)?;
             eprintln!();
             // Reload the pedal's edit buffer in case the current preset was overwritten.
             d.select_preset(current).map_err(e)?;
@@ -353,35 +453,52 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("listening for {seconds} s…");
             while std::time::Instant::now() < end {
                 if let Some(m) = d.poll(std::time::Duration::from_millis(250)).map_err(e)? {
-                    let t = end.saturating_duration_since(std::time::Instant::now()).as_secs();
+                    let t = end
+                        .saturating_duration_since(std::time::Instant::now())
+                        .as_secs();
                     let mut line = format!("[{:>3}s left] {:02x} {:02x?}", t, m.cmd, m.payload);
                     // Guess: key16 + float32, like C7.
                     if m.payload.len() >= 6 {
                         let key = u16::from_le_bytes([m.payload[0], m.payload[1]]);
-                        let f = f32::from_le_bytes(m.payload[m.payload.len() - 4..].try_into().unwrap());
+                        let f = f32::from_le_bytes(
+                            m.payload[m.payload.len() - 4..].try_into().unwrap(),
+                        );
                         if let Some(p) = params::by_key(key) {
-                            line += &format!("   guess: {}/{} = {}", params::group_name(p.group), p.name.trim(), p.format(f));
+                            line += &format!(
+                                "   guess: {}/{} = {}",
+                                params::group_name(p.group),
+                                p.name.trim(),
+                                p.format(f)
+                            );
                         }
                     }
                     println!("{line}");
                 } else if let Ok(p) = d.current_preset()
                     && p != last
                 {
-                    println!("preset changed on the unit: {} -> {}", last as u16 + 1, p as u16 + 1);
+                    println!(
+                        "preset changed on the unit: {} -> {}",
+                        last as u16 + 1,
+                        p as u16 + 1
+                    );
                     last = p;
                 }
             }
         }
         Cmd::Rename { slot, name } => {
             let mut d = open(cli.trace)?;
-            let name = kindling_core::preset::clean_name(&name, kindling_core::preset::PRESET_NAME_LEN);
+            let name =
+                kindling_core::preset::clean_name(&name, kindling_core::preset::PRESET_NAME_LEN);
             editor::rename_preset(&mut d, slot - 1, &name).map_err(e)?;
             println!("preset {slot} renamed to '{name}'");
         }
         Cmd::Clear { slot, yes } => {
             let mut d = open(cli.trace)?;
             let old = editor::load_preset_quiet(&mut d, slot - 1).map_err(e)?;
-            println!("preset {slot}: {} -> Empty (all settings at default, all blocks off, no cab IR)", old.name);
+            println!(
+                "preset {slot}: {} -> Empty (all settings at default, all blocks off, no cab IR)",
+                old.name
+            );
             if !yes {
                 println!("dry run: nothing written. Add --yes to clear.");
                 return Ok(());
@@ -404,7 +521,10 @@ fn run(cli: Cli) -> Result<(), String> {
             let p = Preset::from_file(&f).ok_or("not a preset file (expected 4 segments)")?;
             let mut d = open(cli.trace)?;
             let old = editor::load_preset_quiet(&mut d, slot - 1).map_err(e)?;
-            println!("preset {slot}: {} -> {} (cab {})", old.name, p.name, p.cab_name);
+            println!(
+                "preset {slot}: {} -> {} (cab {})",
+                old.name, p.name, p.cab_name
+            );
             if !yes {
                 println!("dry run: nothing written. Add --yes to import.");
                 return Ok(());
@@ -418,7 +538,8 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("wrote {}", file.display());
         }
         Cmd::ImportCab { file, slot, yes } => {
-            let c = kindling_core::preset::UserCab::from_file(&read_datafile(&file)?).ok_or("not a cabinet file (expected 2 segments)")?;
+            let c = kindling_core::preset::UserCab::from_file(&read_datafile(&file)?)
+                .ok_or("not a cabinet file (expected 2 segments)")?;
             let mut d = open(cli.trace)?;
             let old = editor::load_user_cab(&mut d, slot - 1).map_err(e)?;
             println!("user cab {slot}: {} -> {}", old.name, c.name);
@@ -432,29 +553,60 @@ fn run(cli: Cli) -> Result<(), String> {
         Cmd::RestoreCab { file, slot } => {
             let b = Backup::read(File::open(&file).map_err(|e| e.to_string())?)?;
             let idx = slot - 1;
-            let f = b.get(&format!("Atomic_Amplifire_{idx}.cab")).ok_or("slot not in backup")?;
+            let f = b
+                .get(&format!("Atomic_Amplifire_{idx}.cab"))
+                .ok_or("slot not in backup")?;
             if !f.segments.iter().all(|s| s.crc_ok()) {
                 return Err("backup file fails its checksum".into());
             }
             let mut d = open(cli.trace)?;
             for (seg, data) in backup::CAB_SEGS.iter().zip(&f.segments) {
-                d.write_segment(*seg, idx, &kindling_core::protocol::words_to_bytes(&data.words)).map_err(e)?;
+                d.write_segment(
+                    *seg,
+                    idx,
+                    &kindling_core::protocol::words_to_bytes(&data.words),
+                )
+                .map_err(e)?;
             }
             println!("restored user slot {slot} from {}", file.display());
         }
-        Cmd::ImportIr { file, slot, name, dry_run } => {
-            let (ir, rep) = kindling_core::ir::import_audio(&std::fs::read(&file).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        Cmd::ImportIr {
+            file,
+            slot,
+            name,
+            dry_run,
+        } => {
+            let (ir, rep) =
+                kindling_core::ir::import_audio(&std::fs::read(&file).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
             println!(
                 "{}: {} Hz, {} ch, {} samples{}{}",
                 file.display(),
                 rep.source_rate,
                 rep.source_channels,
                 rep.source_len,
-                if rep.resampled { " → resampled to 48000 Hz" } else { "" },
-                if rep.truncated > 0 { format!(", {} samples cut to fit 1024", rep.truncated) } else { String::new() },
+                if rep.resampled {
+                    " → resampled to 48000 Hz"
+                } else {
+                    ""
+                },
+                if rep.truncated > 0 {
+                    format!(", {} samples cut to fit 1024", rep.truncated)
+                } else {
+                    String::new()
+                },
             );
-            let name = name.unwrap_or_else(|| file.file_stem().unwrap_or_default().to_string_lossy().into_owned());
-            let name: String = name.chars().filter(|c| c.is_ascii() && !c.is_ascii_control()).take(15).collect();
+            let name = name.unwrap_or_else(|| {
+                file.file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            });
+            let name: String = name
+                .chars()
+                .filter(|c| c.is_ascii() && !c.is_ascii_control())
+                .take(15)
+                .collect();
             let mut nw: Vec<u32> = name.chars().map(|c| c as u32).collect();
             nw.resize(Seg::UserCabName.size() / 4, 0);
             if dry_run {
@@ -463,8 +615,18 @@ fn run(cli: Cli) -> Result<(), String> {
             }
             let mut d = open(cli.trace)?;
             let idx = slot - 1;
-            d.write_segment(Seg::UserCabIr, idx, &kindling_core::protocol::words_to_bytes(&ir.to_words())).map_err(e)?;
-            d.write_segment(Seg::UserCabName, idx, &kindling_core::protocol::words_to_bytes(&nw)).map_err(e)?;
+            d.write_segment(
+                Seg::UserCabIr,
+                idx,
+                &kindling_core::protocol::words_to_bytes(&ir.to_words()),
+            )
+            .map_err(e)?;
+            d.write_segment(
+                Seg::UserCabName,
+                idx,
+                &kindling_core::protocol::words_to_bytes(&nw),
+            )
+            .map_err(e)?;
             let back = d.read_segment(Seg::UserCabIr, idx).map_err(e)?;
             if kindling_core::protocol::bytes_to_words(&back) != ir.to_words() {
                 return Err("read-back of the IR does not match what was written".into());
@@ -476,7 +638,9 @@ fn run(cli: Cli) -> Result<(), String> {
 }
 
 /// Time read-only operations and print median time per operation and per USB round trip.
-fn bench<T: kindling_core::protocol::Transport>(d: &mut Device<T>) -> kindling_core::protocol::Result<()> {
+fn bench<T: kindling_core::protocol::Transport>(
+    d: &mut Device<T>,
+) -> kindling_core::protocol::Result<()> {
     use std::time::Instant;
     fn report(label: &str, times: &mut [f64], round_trips: f64) {
         times.sort_by(f64::total_cmp);
@@ -517,16 +681,24 @@ fn bench<T: kindling_core::protocol::Transport>(d: &mut Device<T>) -> kindling_c
     report("preset settings (4 KB)", &mut t, rt(size));
     let s = Instant::now();
     size = d.read_segment(Seg::PresetCabIr, 0)?.len();
-    report("preset cab IR (8 KB)", &mut [s.elapsed().as_secs_f64() * 1e3], rt(size));
+    report(
+        "preset cab IR (8 KB)",
+        &mut [s.elapsed().as_secs_f64() * 1e3],
+        rt(size),
+    );
     Ok(())
 }
 
 /// Read a .pre / .cab file and check its checksums.
 fn read_datafile(path: &std::path::Path) -> Result<kindling_core::datafile::DataFile, String> {
     let t = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let f = kindling_core::datafile::DataFile::parse(&t).map_err(|e| format!("{}: {e}", path.display()))?;
+    let f = kindling_core::datafile::DataFile::parse(&t)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     if !f.segments.iter().all(|s| s.crc_ok()) {
-        return Err(format!("{}: checksum mismatch, file is damaged", path.display()));
+        return Err(format!(
+            "{}: checksum mismatch, file is damaged",
+            path.display()
+        ));
     }
     Ok(f)
 }
@@ -539,7 +711,13 @@ fn slots(s: &str, count: u16) -> Result<Vec<u16>, String> {
     let mut out = Vec::new();
     for part in s.split(',') {
         let (a, b) = part.split_once('-').unwrap_or((part, part));
-        let p = |x: &str| x.trim().parse::<u16>().ok().filter(|v| (1..=count).contains(v)).ok_or(format!("bad slot '{x}' (1-{count})"));
+        let p = |x: &str| {
+            x.trim()
+                .parse::<u16>()
+                .ok()
+                .filter(|v| (1..=count).contains(v))
+                .ok_or(format!("bad slot '{x}' (1-{count})"))
+        };
         let (a, b) = (p(a)?, p(b)?);
         if a > b {
             return Err(format!("bad range '{part}'"));
@@ -563,7 +741,14 @@ fn print_params(values: &[(u32, f32)], scope: params::Scope) {
     let mut last = u32::MAX;
     for (g, _, name, v) in rows {
         if g != last {
-            println!("{}", if g == 999 { "Unknown" } else { params::group_name(g) });
+            println!(
+                "{}",
+                if g == 999 {
+                    "Unknown"
+                } else {
+                    params::group_name(g)
+                }
+            );
             last = g;
         }
         println!("  {name:16} {v}");
@@ -572,5 +757,19 @@ fn print_params(values: &[(u32, f32)], scope: params::Scope) {
 
 fn all_segs() -> Vec<Seg> {
     use Seg::*;
-    vec![Globals, PresetName, PresetParams, AmpName, AmpData, AmpIr, AmpExtra, PresetCabName, PresetCabIr, UserCabName, UserCabIr, CurrentCabName, CurrentCabIr]
+    vec![
+        Globals,
+        PresetName,
+        PresetParams,
+        AmpName,
+        AmpData,
+        AmpIr,
+        AmpExtra,
+        PresetCabName,
+        PresetCabIr,
+        UserCabName,
+        UserCabIr,
+        CurrentCabName,
+        CurrentCabIr,
+    ]
 }

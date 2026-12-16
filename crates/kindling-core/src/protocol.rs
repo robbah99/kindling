@@ -160,7 +160,15 @@ pub struct Device<T: Transport> {
 
 impl<T: Transport> Device<T> {
     pub fn new(t: T) -> Self {
-        Device { t, timeout: Duration::from_secs(2), notifications: Vec::new(), trace: false, defer_commits: false, pending: Default::default(), last_cmd: 0 }
+        Device {
+            t,
+            timeout: Duration::from_secs(2),
+            notifications: Vec::new(),
+            trace: false,
+            defer_commits: false,
+            pending: Default::default(),
+            last_cmd: 0,
+        }
     }
 
     pub fn into_transport(self) -> T {
@@ -177,7 +185,10 @@ impl<T: Transport> Device<T> {
         // so it cannot be taken for the answer to this request.
         while let Some(old) = self.t.read(Duration::ZERO)? {
             if self.trace {
-                eprintln!("  stale {:02x?}", &old[..2 + (old[1] as usize).min(REPORT_SIZE - 2)]);
+                eprintln!(
+                    "  stale {:02x?}",
+                    &old[..2 + (old[1] as usize).min(REPORT_SIZE - 2)]
+                );
             }
         }
         if self.trace {
@@ -194,18 +205,27 @@ impl<T: Transport> Device<T> {
         let deadline = Instant::now() + timeout;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            let Some(r) = self.t.read(left)? else { return Err(Error::Timeout(during)) };
+            let Some(r) = self.t.read(left)? else {
+                return Err(Error::Timeout(during));
+            };
             let len = (r[1] as usize).min(REPORT_SIZE - 2);
-            let msg = Msg { cmd: r[0], payload: r[2..2 + len].to_vec() };
+            let msg = Msg {
+                cmd: r[0],
+                payload: r[2..2 + len].to_vec(),
+            };
             if self.trace {
                 eprintln!("< {:02x?}", &r[..2 + len]);
             }
-            let echo_ok = !matches!(msg.cmd, cmd::ACK | cmd::NACK) || msg.payload.first().is_none_or(|&c| c == self.last_cmd);
+            let echo_ok = !matches!(msg.cmd, cmd::ACK | cmd::NACK)
+                || msg.payload.first().is_none_or(|&c| c == self.last_cmd);
             if msg.cmd == cmd::NOTIFY {
                 self.notifications.push(msg.payload);
             } else if !echo_ok {
                 if self.trace {
-                    eprintln!("  skipped: answers {:02x}, not {:02x}", msg.payload[0], self.last_cmd);
+                    eprintln!(
+                        "  skipped: answers {:02x}, not {:02x}",
+                        msg.payload[0], self.last_cmd
+                    );
                 }
             } else if want.contains(&msg.cmd) {
                 return Ok(msg);
@@ -223,9 +243,14 @@ impl<T: Transport> Device<T> {
 
     /// Wait up to `timeout` for any message from the pedal (e.g. an unsolicited `CE`).
     pub fn poll(&mut self, timeout: Duration) -> Result<Option<Msg>> {
-        let Some(r) = self.t.read(timeout)? else { return Ok(None) };
+        let Some(r) = self.t.read(timeout)? else {
+            return Ok(None);
+        };
         let len = (r[1] as usize).min(REPORT_SIZE - 2);
-        Ok(Some(Msg { cmd: r[0], payload: r[2..2 + len].to_vec() }))
+        Ok(Some(Msg {
+            cmd: r[0],
+            payload: r[2..2 + len].to_vec(),
+        }))
     }
 
     /// `B4` – true when the DSP is up and ready.
@@ -244,16 +269,26 @@ impl<T: Transport> Device<T> {
         let m = self.recv(&[cmd::ACK], "version", self.timeout)?;
         let p = &m.payload;
         if p.len() < 7 || p[0] != cmd::VERSION {
-            return Err(Error::Unexpected { during: "version", got: p.clone() });
+            return Err(Error::Unexpected {
+                during: "version",
+                got: p.clone(),
+            });
         }
-        Ok(Version { system: [p[1], p[2], p[3]], dsp: [p[4], p[5], p[6]], subtype: p.get(7).copied() })
+        Ok(Version {
+            system: [p[1], p[2], p[3]],
+            dsp: [p[4], p[5], p[6]],
+            subtype: p.get(7).copied(),
+        })
     }
 
     /// `CA` → `CC _ index`.
     pub fn current_preset(&mut self) -> Result<u8> {
         self.send(cmd::GET_PRESET, &[])?;
         let m = self.recv(&[cmd::PRESET_REPLY], "get preset", self.timeout)?;
-        m.payload.first().copied().ok_or(Error::Unexpected { during: "get preset", got: m.payload })
+        m.payload.first().copied().ok_or(Error::Unexpected {
+            during: "get preset",
+            got: m.payload,
+        })
     }
 
     /// `C9 01 n` – switch the pedal to preset `n` (0-127).
@@ -287,7 +322,10 @@ impl<T: Transport> Device<T> {
                     let words = u16::from_le_bytes([p[3], p[4]]) as usize;
                     let crc = u16::from_le_bytes([p[5], p[6]]);
                     if words * 4 != out.len() || crc != checksum(&bytes_to_words(&out)) {
-                        return Err(Error::Checksum { words, got: out.len() });
+                        return Err(Error::Checksum {
+                            words,
+                            got: out.len(),
+                        });
                     }
                 }
                 return Ok(out);
@@ -305,9 +343,19 @@ impl<T: Transport> Device<T> {
             self.send(cmd::DATA, c)?;
             self.expect_ack("write data", self.timeout)?;
         }
-        let words: Vec<u32> = data.chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
-        let (i, n, crc) = (index.to_le_bytes(), (words.len() as u16).to_le_bytes(), checksum(&words).to_le_bytes());
-        self.send(cmd::TRANSFER_END, &[seg as u8, i[0], i[1], n[0], n[1], crc[0], crc[1]])?;
+        let words: Vec<u32> = data
+            .chunks_exact(4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            .collect();
+        let (i, n, crc) = (
+            index.to_le_bytes(),
+            (words.len() as u16).to_le_bytes(),
+            checksum(&words).to_le_bytes(),
+        );
+        self.send(
+            cmd::TRANSFER_END,
+            &[seg as u8, i[0], i[1], n[0], n[1], crc[0], crc[1]],
+        )?;
         self.expect_ack("write end", self.timeout)?;
         if self.defer_commits {
             self.pending.insert(seg as u8);
@@ -330,7 +378,9 @@ impl<T: Transport> Device<T> {
 
 /// Little-endian bytes to 32-bit words.
 pub fn bytes_to_words(b: &[u8]) -> Vec<u32> {
-    b.chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect()
+    b.chunks_exact(4)
+        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+        .collect()
 }
 
 pub fn words_to_bytes(w: &[u32]) -> Vec<u8> {
@@ -348,13 +398,20 @@ pub mod hid {
     /// Take the single-program lock and open the pedal.
     fn open_locked() -> Result<(hidapi::HidApi, hidapi::HidDevice, std::fs::File)> {
         let path = std::env::temp_dir().join("kindling-usb.lock");
-        let lock = std::fs::File::create(&path).map_err(|e| Error::Io(format!("{}: {e}", path.display())))?;
+        let lock = std::fs::File::create(&path)
+            .map_err(|e| Error::Io(format!("{}: {e}", path.display())))?;
         if lock.try_lock().is_err() {
             return Err(Error::Io("the pedal is in use by another Kindling program (app or command line); close it first".into()));
         }
         let api = hidapi::HidApi::new().map_err(|e| Error::Io(e.to_string()))?;
-        let hint = if cfg!(target_os = "linux") { "is the pedal plugged in and the USB rule installed?" } else { "is the pedal plugged in and switched on?" };
-        let dev = api.open(VID, PID).map_err(|e| Error::Io(format!("{e} ({hint})")))?;
+        let hint = if cfg!(target_os = "linux") {
+            "is the pedal plugged in and the USB rule installed?"
+        } else {
+            "is the pedal plugged in and switched on?"
+        };
+        let dev = api
+            .open(VID, PID)
+            .map_err(|e| Error::Io(format!("{e} ({hint})")))?;
         Ok((api, dev, lock))
     }
 
@@ -362,7 +419,9 @@ pub mod hid {
         // Leading 0 = report ID (the device uses none).
         let mut buf = [0u8; REPORT_SIZE + 1];
         buf[1..].copy_from_slice(report);
-        dev.write(&buf).map(|_| ()).map_err(|e| Error::Io(e.to_string()))
+        dev.write(&buf)
+            .map(|_| ())
+            .map_err(|e| Error::Io(e.to_string()))
     }
 
     impl HidTransport {
@@ -379,7 +438,10 @@ pub mod hid {
 
         fn read(&mut self, timeout: Duration) -> Result<Option<[u8; REPORT_SIZE]>> {
             let mut buf = [0u8; REPORT_SIZE];
-            let n = self.0.read_timeout(&mut buf, timeout.as_millis() as i32).map_err(|e| Error::Io(e.to_string()))?;
+            let n = self
+                .0
+                .read_timeout(&mut buf, timeout.as_millis() as i32)
+                .map_err(|e| Error::Io(e.to_string()))?;
             Ok((n > 0).then_some(buf))
         }
     }

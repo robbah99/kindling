@@ -1,7 +1,7 @@
 //! Look and custom widgets.
 
-use kindling_core::params::Param;
 use eframe::egui::{self, Color32, Pos2, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use kindling_core::params::Param;
 
 pub const BG: Color32 = Color32::from_rgb(0x0F, 0x11, 0x13);
 pub const PANEL: Color32 = Color32::from_rgb(0x13, 0x16, 0x19);
@@ -47,14 +47,25 @@ pub fn knob(ui: &mut Ui, p: &Param, v: &mut f32, ghost: Option<f32>) -> Response
 }
 
 /// [`knob`] at `k` times the normal size, with an optional caption under the name.
-pub fn knob_scaled(ui: &mut Ui, p: &Param, v: &mut f32, ghost: Option<f32>, k: f32, caption: Option<&str>) -> Response {
+pub fn knob_scaled(
+    ui: &mut Ui,
+    p: &Param,
+    v: &mut f32,
+    ghost: Option<f32>,
+    k: f32,
+    caption: Option<&str>,
+) -> Response {
     let size = vec2(76.0, 104.0 + if caption.is_some() { 14.0 } else { 0.0 }) * k;
     let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let (min, max) = (p.min as f32, p.max as f32);
     let span = (max - min).max(1e-9);
     if resp.dragged() {
         let d = -resp.drag_delta().y / 180.0 * span;
-        let fine = if ui.input(|i| i.modifiers.shift) { 0.1 } else { 1.0 };
+        let fine = if ui.input(|i| i.modifiers.shift) {
+            0.1
+        } else {
+            1.0
+        };
         *v = (*v + d * fine).clamp(min, max);
         resp.mark_changed();
     }
@@ -75,21 +86,49 @@ pub fn knob_scaled(ui: &mut Ui, p: &Param, v: &mut f32, ghost: Option<f32>, k: f
     let at = |t: f32, rr: f32| -> Pos2 { c + Vec2::angled(ang(t)) * rr };
     let arc = |ui: &Ui, t0: f32, t1: f32, col: Color32| {
         let n = 40;
-        let pts: Vec<Pos2> = (0..=n).map(|i| at(t0 + (t1 - t0) * i as f32 / n as f32, r)).collect();
-        ui.painter().add(egui::Shape::line(pts, Stroke::new(5.0 * k, col)));
+        let pts: Vec<Pos2> = (0..=n)
+            .map(|i| at(t0 + (t1 - t0) * i as f32 / n as f32, r))
+            .collect();
+        ui.painter()
+            .add(egui::Shape::line(pts, Stroke::new(5.0 * k, col)));
     };
     let t = ((*v - min) / span).clamp(0.0, 1.0);
     arc(ui, 0.0, 1.0, LINE);
     if let Some(g) = ghost.filter(|g| (g - *v).abs() > 1e-6) {
-        arc(ui, 0.0, ((g - min) / span).clamp(0.0, 1.0), Color32::from_rgb(0x5A, 0x4A, 0x33));
+        arc(
+            ui,
+            0.0,
+            ((g - min) / span).clamp(0.0, 1.0),
+            Color32::from_rgb(0x5A, 0x4A, 0x33),
+        );
     }
     arc(ui, 0.0, t.max(0.001), AMBER);
-    ui.painter().circle(c, 19.0 * k, RAISED, Stroke::new(1.0, LINE));
-    ui.painter().line_segment([c, at(t, 15.0 * k)], Stroke::new(3.0 * k, TEXT));
-    ui.painter().text(pos2(c.x, rect.top() + 78.0 * k), egui::Align2::CENTER_CENTER, p.format(*v), egui::FontId::monospace(14.0 * k), TEXT);
-    ui.painter().text(pos2(c.x, rect.top() + 96.0 * k), egui::Align2::CENTER_CENTER, p.name.trim(), egui::FontId::proportional(12.0 * k), MUTED);
+    ui.painter()
+        .circle(c, 19.0 * k, RAISED, Stroke::new(1.0, LINE));
+    ui.painter()
+        .line_segment([c, at(t, 15.0 * k)], Stroke::new(3.0 * k, TEXT));
+    ui.painter().text(
+        pos2(c.x, rect.top() + 78.0 * k),
+        egui::Align2::CENTER_CENTER,
+        p.format(*v),
+        egui::FontId::monospace(14.0 * k),
+        TEXT,
+    );
+    ui.painter().text(
+        pos2(c.x, rect.top() + 96.0 * k),
+        egui::Align2::CENTER_CENTER,
+        p.name.trim(),
+        egui::FontId::proportional(12.0 * k),
+        MUTED,
+    );
     if let Some(cap) = caption {
-        ui.painter().text(pos2(c.x, rect.top() + 110.0 * k), egui::Align2::CENTER_CENTER, cap, egui::FontId::proportional(10.0 * k), MUTED);
+        ui.painter().text(
+            pos2(c.x, rect.top() + 110.0 * k),
+            egui::Align2::CENTER_CENTER,
+            cap,
+            egui::FontId::proportional(10.0 * k),
+            MUTED,
+        );
     }
     resp.on_hover_text("Drag or scroll. Shift = fine. Double-click = default.")
 }
@@ -99,7 +138,11 @@ pub fn knob_scaled(ui: &mut Ui, p: &Param, v: &mut f32, ghost: Option<f32>, k: f
 pub fn param_row(ui: &mut Ui, p: &Param, v: &mut f32, changed_from_saved: bool) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
-        let label = egui::RichText::new(p.name.trim()).color(if changed_from_saved { AMBER } else { MUTED });
+        let label = egui::RichText::new(p.name.trim()).color(if changed_from_saved {
+            AMBER
+        } else {
+            MUTED
+        });
         ui.add_sized([120.0, 20.0], egui::Label::new(label).truncate());
         // The control fills the rest of the row (the row is one column of a card).
         let rest = (ui.available_width() - 8.0).max(140.0);
@@ -145,7 +188,8 @@ pub fn param_row(ui: &mut Ui, p: &Param, v: &mut f32, changed_from_saved: bool) 
 /// Small coloured dot.
 pub fn led(ui: &mut Ui, on: bool, color: Color32) {
     let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-    ui.painter().circle_filled(r.center(), 4.0, if on { color } else { OFF });
+    ui.painter()
+        .circle_filled(r.center(), 4.0, if on { color } else { OFF });
 }
 
 /// A titled panel that takes the full width it is given.
@@ -170,7 +214,9 @@ pub fn card<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// How many columns of about `min_width` fit in the current width.
 pub fn column_count(ui: &Ui, min_width: f32) -> usize {
-    ((ui.available_width() + 12.0) / min_width).floor().clamp(1.0, 4.0) as usize
+    ((ui.available_width() + 12.0) / min_width)
+        .floor()
+        .clamp(1.0, 4.0) as usize
 }
 
 /// Lay out `items` as cards over as many columns as fit. Each card goes to the column with
@@ -203,5 +249,10 @@ pub fn card_columns<T, R>(
 }
 
 pub fn heading(ui: &mut Ui, s: &str) {
-    ui.label(egui::RichText::new(s.to_uppercase()).size(11.0).color(MUTED).strong());
+    ui.label(
+        egui::RichText::new(s.to_uppercase())
+            .size(11.0)
+            .color(MUTED)
+            .strong(),
+    );
 }

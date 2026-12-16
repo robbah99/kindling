@@ -28,7 +28,10 @@ pub struct UserCab {
 
 /// Keep printable ASCII only, cut to `max` characters.
 pub fn clean_name(s: &str, max: usize) -> String {
-    s.chars().filter(|c| c.is_ascii() && !c.is_ascii_control()).take(max).collect()
+    s.chars()
+        .filter(|c| c.is_ascii() && !c.is_ascii_control())
+        .take(max)
+        .collect()
 }
 
 fn name_words(s: &str, max: usize, total: usize) -> Vec<u32> {
@@ -39,7 +42,9 @@ fn name_words(s: &str, max: usize, total: usize) -> Vec<u32> {
 
 impl Preset {
     pub fn from_file(f: &DataFile) -> Option<Self> {
-        let [p, n, ir, cn] = f.segments.as_slice() else { return None };
+        let [p, n, ir, cn] = f.segments.as_slice() else {
+            return None;
+        };
         Some(Preset {
             params: words_to_params(&p.words),
             name: words_to_string(&n.words),
@@ -80,9 +85,17 @@ impl Preset {
             file_type: format!("Preset data, Index = {index}"),
             segments: vec![
                 Segment::new(self.params_words()),
-                Segment::new(name_words(&self.name, PRESET_NAME_LEN, Seg::PresetName.size() / 4)),
+                Segment::new(name_words(
+                    &self.name,
+                    PRESET_NAME_LEN,
+                    Seg::PresetName.size() / 4,
+                )),
                 Segment::new(self.cab_ir.to_words()),
-                Segment::new(name_words(&self.cab_name, CAB_NAME_LEN, Seg::PresetCabName.size() / 4)),
+                Segment::new(name_words(
+                    &self.cab_name,
+                    CAB_NAME_LEN,
+                    Seg::PresetCabName.size() / 4,
+                )),
             ],
         }
     }
@@ -98,7 +111,12 @@ impl Preset {
     /// no embedded cabinet IR.
     pub fn empty() -> Self {
         use crate::params::{Scope, all};
-        let mut p = Preset { name: "Empty".into(), params: Vec::new(), cab_ir: CabIr::identity(), cab_name: String::new() };
+        let mut p = Preset {
+            name: "Empty".into(),
+            params: Vec::new(),
+            cab_ir: CabIr::identity(),
+            cab_name: String::new(),
+        };
         for q in all().iter().filter(|q| q.scope == Scope::Preset) {
             if let Some(id) = q.id {
                 p.set(id, q.default as f32);
@@ -115,8 +133,13 @@ impl Preset {
 
 impl UserCab {
     pub fn from_file(f: &DataFile) -> Option<Self> {
-        let [ir, n] = f.segments.as_slice() else { return None };
-        Some(UserCab { ir: CabIr::from_words(&ir.words)?, name: words_to_string(&n.words) })
+        let [ir, n] = f.segments.as_slice() else {
+            return None;
+        };
+        Some(UserCab {
+            ir: CabIr::from_words(&ir.words)?,
+            name: words_to_string(&n.words),
+        })
     }
 
     pub fn to_file(&self, index: u16) -> DataFile {
@@ -124,7 +147,11 @@ impl UserCab {
             file_type: format!("User Cabinet data, Index = {index}"),
             segments: vec![
                 Segment::new(self.ir.to_words()),
-                Segment::new(name_words(&self.name, CAB_NAME_LEN, Seg::UserCabName.size() / 4)),
+                Segment::new(name_words(
+                    &self.name,
+                    CAB_NAME_LEN,
+                    Seg::UserCabName.size() / 4,
+                )),
             ],
         }
     }

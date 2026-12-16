@@ -45,7 +45,9 @@ impl Cache {
     }
 
     pub fn names(&self) -> Option<Vec<String>> {
-        (0..128u8).map(|n| self.slots.get(&n).map(|e| e.preset.name.clone())).collect()
+        (0..128u8)
+            .map(|n| self.slots.get(&n).map(|e| e.preset.name.clone()))
+            .collect()
     }
 
     pub fn get(&self, slot: u8) -> Option<&Entry> {
@@ -57,12 +59,28 @@ impl Cache {
     pub fn put_head(&mut self, slot: u8, p: &Preset) -> bool {
         let old = self.slots.get(&slot).cloned();
         let (ir, ir_known) = match &old {
-            Some(o) if o.ir_known && o.preset.cab_name == p.cab_name => (o.preset.cab_ir.clone(), true),
+            Some(o) if o.ir_known && o.preset.cab_name == p.cab_name => {
+                (o.preset.cab_ir.clone(), true)
+            }
             _ => (CabIr::identity(), false),
         };
-        let changed = old.as_ref().is_none_or(|o| o.preset.params != p.params || o.preset.name != p.name || o.preset.cab_name != p.cab_name);
-        let preset = Preset { cab_ir: ir, ..p.clone() };
-        self.store(slot, Entry { preset, ir_known, verified: true });
+        let changed = old.as_ref().is_none_or(|o| {
+            o.preset.params != p.params
+                || o.preset.name != p.name
+                || o.preset.cab_name != p.cab_name
+        });
+        let preset = Preset {
+            cab_ir: ir,
+            ..p.clone()
+        };
+        self.store(
+            slot,
+            Entry {
+                preset,
+                ir_known,
+                verified: true,
+            },
+        );
         changed
     }
 
@@ -78,7 +96,14 @@ impl Cache {
 
     /// After we wrote a whole preset (params, name and cabinet).
     pub fn put_full(&mut self, slot: u8, p: &Preset) {
-        self.store(slot, Entry { preset: p.clone(), ir_known: true, verified: true });
+        self.store(
+            slot,
+            Entry {
+                preset: p.clone(),
+                ir_known: true,
+                verified: true,
+            },
+        );
     }
 
     pub fn rename(&mut self, slot: u8, name: &str) {
@@ -109,12 +134,21 @@ impl Cache {
     /// Next slot to check against the pedal: unverified heads first (nearest to `near`),
     /// then slots whose IR is not known yet.
     pub fn next_work(&self, near: u8) -> Option<(u8, bool)> {
-        let order = (0..128i16).flat_map(|d| [near as i16 + d, near as i16 - d - 1]).filter(|s| (0..128).contains(s)).map(|s| s as u8);
+        let order = (0..128i16)
+            .flat_map(|d| [near as i16 + d, near as i16 - d - 1])
+            .filter(|s| (0..128).contains(s))
+            .map(|s| s as u8);
         let order: Vec<u8> = order.collect();
-        if let Some(&s) = order.iter().find(|s| self.slots.get(s).is_none_or(|e| !e.verified)) {
+        if let Some(&s) = order
+            .iter()
+            .find(|s| self.slots.get(s).is_none_or(|e| !e.verified))
+        {
             return Some((s, false));
         }
-        order.iter().find(|s| self.slots.get(s).is_some_and(|e| !e.ir_known)).map(|&s| (s, true))
+        order
+            .iter()
+            .find(|s| self.slots.get(s).is_some_and(|e| !e.ir_known))
+            .map(|&s| (s, true))
     }
 
     pub fn verified_count(&self) -> usize {
@@ -144,5 +178,9 @@ fn read_entry(path: &std::path::Path) -> Option<Entry> {
         cab_ir: CabIr::from_words(&f.segments[2].words)?,
         cab_name: words_to_string(&f.segments[3].words),
     };
-    Some(Entry { preset, ir_known: f.segments[4].words.first() == Some(&1), verified: false })
+    Some(Entry {
+        preset,
+        ir_known: f.segments[4].words.first() == Some(&1),
+        verified: false,
+    })
 }

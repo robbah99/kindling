@@ -5,7 +5,10 @@ fn main() {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("../../assets/icon/icon.ico");
         res.set("ProductName", "Kindling");
-        res.set("FileDescription", "Kindling – editor for the Atomic AmpliFire");
+        res.set(
+            "FileDescription",
+            "Kindling – editor for the Atomic AmpliFire",
+        );
         res.compile().expect("embedding the Windows icon");
     }
     println!("cargo:rerun-if-changed=../../assets/icon/icon.ico");

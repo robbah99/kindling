@@ -40,14 +40,20 @@ fn every_file_round_trips_byte_exact() {
     for (name, text) in &all {
         let f = DataFile::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(&f.to_text(), text, "{name}");
-        assert!(f.segments.iter().all(|s| s.crc_ok()), "{name}: checksum mismatch");
+        assert!(
+            f.segments.iter().all(|s| s.crc_ok()),
+            "{name}: checksum mismatch"
+        );
     }
 }
 
 #[test]
 fn preset_zero_decodes() {
     need_data!();
-    let (_, text) = entries().into_iter().find(|(n, _)| n == "Atomic_Amplifire_0.pre").unwrap();
+    let (_, text) = entries()
+        .into_iter()
+        .find(|(n, _)| n == "Atomic_Amplifire_0.pre")
+        .unwrap();
     let p = Preset::from_file(&DataFile::parse(&text).unwrap()).unwrap();
     assert_eq!(p.name, "Hot Rod Brit");
     assert_eq!(p.cab_name, "Freedman HBE");
@@ -61,16 +67,32 @@ fn restore_check_accepts_valid_parts_and_flags_problems() {
     use kindling_core::backup::{Backup, RestoreIssue, RestoreParts, check_restore};
     let f = std::fs::File::open(DATA).unwrap();
     let b = Backup::read(f).unwrap();
-    let all = RestoreParts { presets: (0..128).collect(), cabs: (0..32).collect(), globals: false };
+    let all = RestoreParts {
+        presets: (0..128).collect(),
+        cabs: (0..32).collect(),
+        globals: false,
+    };
     assert!(check_restore(&b, &all, None).is_empty());
 
     // Globals from the 2016 unit lack ids 108-110 that an AmpliFire 6 stores.
     let af6: Vec<u32> = (0..=110).filter(|&i| i != 4 && i != 28).collect();
-    let g = RestoreParts { globals: true, ..Default::default() };
-    assert!(matches!(check_restore(&b, &g, Some(&af6))[..], [RestoreIssue::ForeignGlobals { .. }]));
+    let g = RestoreParts {
+        globals: true,
+        ..Default::default()
+    };
+    assert!(matches!(
+        check_restore(&b, &g, Some(&af6))[..],
+        [RestoreIssue::ForeignGlobals { .. }]
+    ));
 
-    let missing = RestoreParts { presets: vec![200], ..Default::default() };
-    assert!(matches!(check_restore(&b, &missing, None)[..], [RestoreIssue::Missing(_)]));
+    let missing = RestoreParts {
+        presets: vec![200],
+        ..Default::default()
+    };
+    assert!(matches!(
+        check_restore(&b, &missing, None)[..],
+        [RestoreIssue::Missing(_)]
+    ));
 }
 
 #[test]
@@ -79,7 +101,13 @@ fn presets_and_cabs_rebuild_exactly() {
     use kindling_core::preset::{Preset, UserCab};
     for (name, text) in entries() {
         let f = DataFile::parse(&text).unwrap();
-        let idx: u16 = name.trim_start_matches("Atomic_Amplifire_").split('.').next().unwrap().parse().unwrap();
+        let idx: u16 = name
+            .trim_start_matches("Atomic_Amplifire_")
+            .split('.')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
         if name.ends_with(".pre") {
             let p = Preset::from_file(&f).unwrap();
             assert_eq!(p.to_file(idx), f, "{name}");
@@ -94,7 +122,10 @@ fn presets_and_cabs_rebuild_exactly() {
 fn preset_set_updates_and_appends() {
     need_data!();
     use kindling_core::preset::Preset;
-    let (_, text) = entries().into_iter().find(|(n, _)| n == "Atomic_Amplifire_0.pre").unwrap();
+    let (_, text) = entries()
+        .into_iter()
+        .find(|(n, _)| n == "Atomic_Amplifire_0.pre")
+        .unwrap();
     let mut p = Preset::from_file(&DataFile::parse(&text).unwrap()).unwrap();
     let n = p.params.len();
     p.set(2, 0.75);

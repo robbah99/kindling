@@ -14,14 +14,19 @@ struct Fake {
 
 impl Fake {
     fn new(replies: Vec<Vec<Vec<u8>>>) -> Self {
-        Fake { sent: vec![], replies: replies.into(), pending: VecDeque::new() }
+        Fake {
+            sent: vec![],
+            replies: replies.into(),
+            pending: VecDeque::new(),
+        }
     }
 }
 
 impl Transport for Fake {
     fn write(&mut self, r: &[u8; REPORT_SIZE]) -> Result<()> {
         self.sent.push(r[..2 + r[1] as usize].to_vec());
-        self.pending.extend(self.replies.pop_front().unwrap_or_default());
+        self.pending
+            .extend(self.replies.pop_front().unwrap_or_default());
         Ok(())
     }
     fn read(&mut self, _: Duration) -> Result<Option<[u8; REPORT_SIZE]>> {
@@ -70,9 +75,14 @@ fn write_segment_sequence() {
 
 #[test]
 fn version_and_set_param() {
-    let mut d = Device::new(Fake::new(vec![vec![vec![0xC0, 8, 0xB5, 3, 4, 1, 6, 2, 0, 0]]]));
+    let mut d = Device::new(Fake::new(vec![vec![vec![
+        0xC0, 8, 0xB5, 3, 4, 1, 6, 2, 0, 0,
+    ]]]));
     let v = d.version().unwrap();
-    assert_eq!((v.dsp, v.system, v.subtype), ([6, 2, 0], [3, 4, 1], Some(0)));
+    assert_eq!(
+        (v.dsp, v.system, v.subtype),
+        ([6, 2, 0], [3, 4, 1], Some(0))
+    );
     d.set_param(0x12, 1.0).unwrap();
     let t = d.into_transport();
     assert_eq!(t.sent[1], vec![0xC7, 8, 0x12, 0, 0, 0, 0, 0, 0x80, 0x3f]);
@@ -96,6 +106,9 @@ fn stale_replies_are_ignored() {
 #[test]
 fn ack_must_echo_the_command() {
     // An ACK for SELECT_PRESET must not satisfy a commit; the real ACK follows.
-    let mut d = Device::new(Fake::new(vec![vec![vec![cmd::ACK, 1, cmd::SELECT_PRESET], vec![cmd::ACK, 1, cmd::PING]]]));
+    let mut d = Device::new(Fake::new(vec![vec![
+        vec![cmd::ACK, 1, cmd::SELECT_PRESET],
+        vec![cmd::ACK, 1, cmd::PING],
+    ]]));
     assert!(d.ping().unwrap());
 }

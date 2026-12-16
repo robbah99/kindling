@@ -51,7 +51,10 @@ impl CabIr {
     pub fn identity() -> Self {
         let mut l = vec![0.0; LEN];
         l[0] = 1.0;
-        CabIr { left: l.clone(), right: l }
+        CabIr {
+            left: l.clone(),
+            right: l,
+        }
     }
 
     /// From the 2048 words of a cabinet IR segment.
@@ -60,17 +63,27 @@ impl CabIr {
             return None;
         }
         let f: Vec<f32> = words.iter().map(|&w| f32::from_bits(w)).collect();
-        Some(CabIr { left: f[..LEN].to_vec(), right: f[LEN..].to_vec() })
+        Some(CabIr {
+            left: f[..LEN].to_vec(),
+            right: f[LEN..].to_vec(),
+        })
     }
 
     pub fn to_words(&self) -> Vec<u32> {
-        self.left.iter().chain(&self.right).map(|s| s.to_bits()).collect()
+        self.left
+            .iter()
+            .chain(&self.right)
+            .map(|s| s.to_bits())
+            .collect()
     }
 }
 
 /// Decode a WAV or AIFF file (detected from its header) and convert it to a 48 kHz stereo IR.
 pub fn import_audio(bytes: &[u8]) -> Result<(CabIr, ImportReport), IrError> {
-    if bytes.len() >= 12 && &bytes[0..4] == b"FORM" && (&bytes[8..12] == b"AIFF" || &bytes[8..12] == b"AIFC") {
+    if bytes.len() >= 12
+        && &bytes[0..4] == b"FORM"
+        && (&bytes[8..12] == b"AIFF" || &bytes[8..12] == b"AIFC")
+    {
         let (rate, chans) = parse_aiff(bytes).map_err(IrError::Aiff)?;
         if !(1..=2).contains(&chans.len()) {
             return Err(IrError::Channels(chans.len() as u16));
@@ -88,7 +101,13 @@ fn from_channels(chans: &[Vec<f64>], rate: u32) -> (CabIr, ImportReport) {
     let ((left, tl), (right, _)) = (convert(l, rate), convert(r, rate));
     (
         CabIr { left, right },
-        ImportReport { source_rate: rate, source_channels: chans.len() as u16, source_len: l.len(), resampled: rate != SAMPLE_RATE, truncated: tl },
+        ImportReport {
+            source_rate: rate,
+            source_channels: chans.len() as u16,
+            source_len: l.len(),
+            resampled: rate != SAMPLE_RATE,
+            truncated: tl,
+        },
     )
 }
 
@@ -113,7 +132,11 @@ fn parse_aiff(b: &[u8]) -> Result<(u32, Vec<Vec<f64>>), String> {
                 let exp = (be16(body + 8) & 0x7fff) as i32 - 16383;
                 let mant = u64::from_be_bytes(b[body + 10..body + 18].try_into().unwrap());
                 let rate = (mant as f64 * 2f64.powi(exp - 63)).round() as u32;
-                let comp = if len >= 22 { &b[body + 18..body + 22] } else { b"NONE" };
+                let comp = if len >= 22 {
+                    &b[body + 18..body + 22]
+                } else {
+                    b"NONE"
+                };
                 fmt = Some((ch, bits, rate, comp.to_vec()));
             }
             b"SSND" => data = Some(&b[body + 8 + be32(body) as usize..body + len]),
@@ -145,7 +168,12 @@ fn parse_aiff(b: &[u8]) -> Result<(u32, Vec<Vec<f64>>), String> {
                     }
                     i as f64 / (1i64 << (bps * 8 - 1)) as f64
                 }
-                other => return Err(format!("unsupported AIFF-C compression {:?}", String::from_utf8_lossy(other))),
+                other => {
+                    return Err(format!(
+                        "unsupported AIFF-C compression {:?}",
+                        String::from_utf8_lossy(other)
+                    ));
+                }
             };
             v.push(x);
         }
@@ -162,23 +190,41 @@ pub fn import_wav<R: Read>(r: R) -> Result<(CabIr, ImportReport), IrError> {
         return Err(IrError::Channels(ch));
     }
     let samples: Vec<f64> = match spec.sample_format {
-        hound::SampleFormat::Float => wav.samples::<f32>().map(|s| s.map(f64::from)).collect::<Result<_, _>>()?,
+        hound::SampleFormat::Float => wav
+            .samples::<f32>()
+            .map(|s| s.map(f64::from))
+            .collect::<Result<_, _>>()?,
         hound::SampleFormat::Int => {
             let scale = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f64;
-            wav.samples::<i32>().map(|s| s.map(|v| v as f64 * scale)).collect::<Result<_, _>>()?
+            wav.samples::<i32>()
+                .map(|s| s.map(|v| v as f64 * scale))
+                .collect::<Result<_, _>>()?
         }
     };
     if samples.is_empty() {
         return Err(IrError::Empty);
     }
-    let chans: Vec<Vec<f64>> = (0..ch as usize).map(|c| samples.iter().skip(c).step_by(ch as usize).copied().collect()).collect();
+    let chans: Vec<Vec<f64>> = (0..ch as usize)
+        .map(|c| {
+            samples
+                .iter()
+                .skip(c)
+                .step_by(ch as usize)
+                .copied()
+                .collect()
+        })
+        .collect();
     Ok(from_channels(&chans, spec.sample_rate))
 }
 
 /// Resample one channel to 48 kHz and fit it to [`LEN`] samples.
 /// Returns the samples and how many were cut off.
 pub fn convert(x: &[f64], rate: u32) -> (Vec<f32>, usize) {
-    let y = if rate == SAMPLE_RATE { x.to_vec() } else { resample(x, rate, SAMPLE_RATE) };
+    let y = if rate == SAMPLE_RATE {
+        x.to_vec()
+    } else {
+        resample(x, rate, SAMPLE_RATE)
+    };
     let cut = y.len().saturating_sub(LEN);
     let mut out: Vec<f32> = y.iter().take(LEN).map(|&v| v as f32).collect();
     if cut > 0 {
@@ -237,7 +283,11 @@ pub fn response_db(ir: &[f32], points: usize) -> Vec<(f32, f32)> {
 }
 
 fn sinc(x: f64) -> f64 {
-    if x.abs() < 1e-12 { 1.0 } else { (PI * x).sin() / (PI * x) }
+    if x.abs() < 1e-12 {
+        1.0
+    } else {
+        (PI * x).sin() / (PI * x)
+    }
 }
 
 #[cfg(test)]
@@ -246,7 +296,12 @@ mod tests {
 
     fn wav(rate: u32, channels: u16, frames: &[Vec<f32>]) -> Vec<u8> {
         let mut buf = std::io::Cursor::new(Vec::new());
-        let spec = hound::WavSpec { channels, sample_rate: rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let spec = hound::WavSpec {
+            channels,
+            sample_rate: rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
         let mut w = hound::WavWriter::new(&mut buf, spec).unwrap();
         for f in frames {
             for &s in f {
@@ -258,12 +313,16 @@ mod tests {
     }
 
     fn sine(rate: u32, hz: f64, n: usize) -> Vec<f64> {
-        (0..n).map(|i| (2.0 * PI * hz * i as f64 / rate as f64).sin()).collect()
+        (0..n)
+            .map(|i| (2.0 * PI * hz * i as f64 / rate as f64).sin())
+            .collect()
     }
 
     /// Frequency of a sine by counting upward zero crossings.
     fn freq(x: &[f64], rate: u32) -> f64 {
-        let ups: Vec<usize> = (1..x.len()).filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0).collect();
+        let ups: Vec<usize> = (1..x.len())
+            .filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0)
+            .collect();
         (ups.len() - 1) as f64 * rate as f64 / (ups[ups.len() - 1] - ups[0]) as f64
     }
 
@@ -296,18 +355,25 @@ mod tests {
     #[test]
     fn mono_44k_wav_becomes_stereo_48k_1024() {
         let n = 2000;
-        let frames: Vec<Vec<f32>> = (0..n).map(|i| vec![if i == 0 { 1.0 } else { 0.0 }]).collect();
+        let frames: Vec<Vec<f32>> = (0..n)
+            .map(|i| vec![if i == 0 { 1.0 } else { 0.0 }])
+            .collect();
         let (ir, rep) = import_wav(&wav(44_100, 1, &frames)[..]).unwrap();
         assert_eq!((ir.left.len(), ir.right.len()), (LEN, LEN));
         assert_eq!(ir.left, ir.right);
         assert!(rep.resampled);
-        assert_eq!(rep.truncated, (2000.0f64 * 48_000.0 / 44_100.0).ceil() as usize - LEN);
+        assert_eq!(
+            rep.truncated,
+            (2000.0f64 * 48_000.0 / 44_100.0).ceil() as usize - LEN
+        );
         assert_eq!(*ir.left.last().unwrap(), 0.0, "tail faded to zero");
     }
 
     #[test]
     fn stereo_48k_wav_is_copied_unchanged() {
-        let frames: Vec<Vec<f32>> = (0..LEN).map(|i| vec![i as f32 / 4096.0, -(i as f32) / 4096.0]).collect();
+        let frames: Vec<Vec<f32>> = (0..LEN)
+            .map(|i| vec![i as f32 / 4096.0, -(i as f32) / 4096.0])
+            .collect();
         let (ir, rep) = import_wav(&wav(48_000, 2, &frames)[..]).unwrap();
         assert!(!rep.resampled && rep.truncated == 0);
         assert_eq!(ir.left[10], 10.0 / 4096.0);
@@ -344,7 +410,10 @@ mod tests {
         let mut s = vec![0i16; 2000];
         s[0] = 16384;
         let (ir, rep) = import_audio(&aiff(rate, 1, &s)).unwrap();
-        assert_eq!((rep.source_rate, rep.source_channels, rep.resampled), (44_100, 1, true));
+        assert_eq!(
+            (rep.source_rate, rep.source_channels, rep.resampled),
+            (44_100, 1, true)
+        );
         // Impulse of 0.5 at sample 0: the filter's pre-ringing before t=0 is cut, so ~5% of DC is lost.
         assert!((ir.left.iter().map(|&v| v as f64).sum::<f64>() - 0.5).abs() < 0.04);
     }
@@ -352,7 +421,10 @@ mod tests {
     #[test]
     fn rejects_surround() {
         let frames = vec![vec![0.0f32; 6]; 10];
-        assert!(matches!(import_wav(&wav(48_000, 6, &frames)[..]), Err(IrError::Channels(6))));
+        assert!(matches!(
+            import_wav(&wav(48_000, 6, &frames)[..]),
+            Err(IrError::Channels(6))
+        ));
     }
 
     #[test]

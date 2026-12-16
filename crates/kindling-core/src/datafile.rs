@@ -39,7 +39,10 @@ impl Segment {
 /// BSD checksum (rotate right by one, add next byte) over the words as
 /// little-endian bytes. Matches the original editor's `CRC = 0x....` lines.
 pub fn checksum(words: &[u32]) -> u16 {
-    words.iter().flat_map(|w| w.to_le_bytes()).fold(0u16, |c, b| c.rotate_right(1).wrapping_add(b as u16))
+    words
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .fold(0u16, |c, b| c.rotate_right(1).wrapping_add(b as u16))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,7 +59,11 @@ pub enum ParseError {
     #[error("line {line}: {msg}")]
     Syntax { line: usize, msg: String },
     #[error("segment {index}: header says {declared} bytes, found {found}")]
-    SizeMismatch { index: usize, declared: usize, found: usize },
+    SizeMismatch {
+        index: usize,
+        declared: usize,
+        found: usize,
+    },
 }
 
 impl DataFile {
@@ -73,7 +80,10 @@ impl DataFile {
             }
         };
 
-        let syntax = |line, msg: &str| ParseError::Syntax { line, msg: msg.to_string() };
+        let syntax = |line, msg: &str| ParseError::Syntax {
+            line,
+            msg: msg.to_string(),
+        };
         let mut segments = Vec::new();
         let mut declared: Option<usize> = None;
         let mut words: Option<Vec<u32>> = None;
@@ -98,35 +108,61 @@ impl DataFile {
                 ended = true;
             } else if let Some(v) = l.strip_prefix("CRC = ") {
                 let crc = parse_hex(v).ok_or_else(|| syntax(n, "bad CRC"))? as u16;
-                let w = words.take().filter(|_| ended).ok_or_else(|| syntax(n, "CRC outside segment"))?;
+                let w = words
+                    .take()
+                    .filter(|_| ended)
+                    .ok_or_else(|| syntax(n, "CRC outside segment"))?;
                 let index = segments.len();
                 if let Some(d) = declared.take()
                     && d != w.len() * 4
                 {
-                    return Err(ParseError::SizeMismatch { index, declared: d, found: w.len() * 4 });
+                    return Err(ParseError::SizeMismatch {
+                        index,
+                        declared: d,
+                        found: w.len() * 4,
+                    });
                 }
                 segments.push(Segment { words: w, crc });
             } else if l.starts_with('#') {
                 continue;
             } else {
                 let v = parse_hex(l).ok_or_else(|| syntax(n, "expected 0x hex word"))?;
-                words.as_mut().filter(|_| !ended).ok_or_else(|| syntax(n, "word outside segment"))?.push(v);
+                words
+                    .as_mut()
+                    .filter(|_| !ended)
+                    .ok_or_else(|| syntax(n, "word outside segment"))?
+                    .push(v);
             }
         }
-        Ok(DataFile { file_type, segments })
+        Ok(DataFile {
+            file_type,
+            segments,
+        })
     }
 
     /// Serialise in the same layout the original editor writes.
     pub fn to_text(&self) -> String {
         let mut s = format!("# File Type: {}\n\n\n", self.file_type);
         for (i, seg) in self.segments.iter().enumerate() {
-            let _ = write!(s, "\nData Segment {i}: {} bytes excluding CRC\n\n", seg.words.len() * 4);
+            let _ = write!(
+                s,
+                "\nData Segment {i}: {} bytes excluding CRC\n\n",
+                seg.words.len() * 4
+            );
             let _ = writeln!(s, "# Data Segment {i} Start - Do Not Delete");
             for w in &seg.words {
                 let _ = writeln!(s, "0x{w:08x}");
             }
-            let _ = write!(s, "# Data Segment {i} End - Do Not Delete\n\nCRC = 0x{:04x}\n", seg.crc);
-            s.push_str(if i + 1 < self.segments.len() { "\n\n" } else { "\n" });
+            let _ = write!(
+                s,
+                "# Data Segment {i} End - Do Not Delete\n\nCRC = 0x{:04x}\n",
+                seg.crc
+            );
+            s.push_str(if i + 1 < self.segments.len() {
+                "\n\n"
+            } else {
+                "\n"
+            });
         }
         s
     }
@@ -139,7 +175,12 @@ fn parse_hex(s: &str) -> Option<u32> {
 /// Decode a string stored one character per word, NUL terminated.
 /// Names hold at most 16 characters; the pedal may leave junk in the last word.
 pub fn words_to_string(words: &[u32]) -> String {
-    words.iter().take(16).take_while(|&&w| w != 0).filter_map(|&w| char::from_u32(w)).collect()
+    words
+        .iter()
+        .take(16)
+        .take_while(|&&w| w != 0)
+        .filter_map(|&w| char::from_u32(w))
+        .collect()
 }
 
 /// `(param id, value)` pairs, terminated by `0xffffffff`.

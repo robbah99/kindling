@@ -63,8 +63,15 @@ impl Param {
             return "FROM PRESET".into(); // embedded IR; unverified, see notes/protocol.md
         }
         let d = v as f64 * self.display_scale;
-        let num = format!("{:.2}", (d * 100.0).round() / 100.0).trim_end_matches('0').trim_end_matches('.').to_string();
-        let num = if num.is_empty() || num == "-0" { "0".to_string() } else { num };
+        let num = format!("{:.2}", (d * 100.0).round() / 100.0)
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string();
+        let num = if num.is_empty() || num == "-0" {
+            "0".to_string()
+        } else {
+            num
+        };
         match self.display_unit() {
             "" => num,
             ":1" => format!("{num}:1"),
@@ -93,10 +100,20 @@ impl Param {
     /// Parse user input: a list label (case-insensitive) or a display-unit number.
     pub fn parse(&self, s: &str) -> Option<f32> {
         let t = s.trim();
-        if let Some(i) = self.labels.iter().position(|l| l.trim().eq_ignore_ascii_case(t)) {
+        if let Some(i) = self
+            .labels
+            .iter()
+            .position(|l| l.trim().eq_ignore_ascii_case(t))
+        {
             return Some((self.min + i as f64) as f32);
         }
-        let v = t.trim_end_matches(self.display_unit()).trim_end_matches(':').trim().parse::<f64>().ok()? / self.display_scale;
+        let v = t
+            .trim_end_matches(self.display_unit())
+            .trim_end_matches(':')
+            .trim()
+            .parse::<f64>()
+            .ok()?
+            / self.display_scale;
         (self.min..=self.max).contains(&v).then_some(v as f32)
     }
 }
@@ -164,7 +181,9 @@ pub fn group_name(g: u32) -> &'static str {
 
 pub fn all() -> &'static [Param] {
     static P: OnceLock<Vec<Param>> = OnceLock::new();
-    P.get_or_init(|| serde_json::from_str(include_str!("../data/params.json")).expect("params.json"))
+    P.get_or_init(|| {
+        serde_json::from_str(include_str!("../data/params.json")).expect("params.json")
+    })
 }
 
 pub fn by_key(key: u16) -> Option<&'static Param> {
@@ -216,7 +235,10 @@ mod tests {
         assert_eq!(find("Rolloff")[0].format(16000.0), "16 kHz");
         assert_eq!(find("Echo/1 Time")[0].format(0.177), "177 ms");
         assert_eq!(find("Boost/Drive")[0].format(0.8), "80%");
-        assert_eq!(by_id(Scope::Preset, 0).unwrap().format(669.0), "Freedman HBE");
+        assert_eq!(
+            by_id(Scope::Preset, 0).unwrap().format(669.0),
+            "Freedman HBE"
+        );
         assert_eq!(find("Boost/Drive")[0].parse("80%"), Some(0.8));
         assert_eq!(find("Echo/1 Pan")[0].format(-0.5), "-0.5");
         assert_eq!(find("Echo/1 Pan")[0].format(-0.0001), "0");
@@ -228,7 +250,11 @@ mod tests {
     #[test]
     fn ids_unique_within_scope() {
         for s in [Scope::Preset, Scope::Global] {
-            let mut ids: Vec<u32> = all().iter().filter(|p| p.scope == s).filter_map(|p| p.id).collect();
+            let mut ids: Vec<u32> = all()
+                .iter()
+                .filter(|p| p.scope == s)
+                .filter_map(|p| p.id)
+                .collect();
             let n = ids.len();
             ids.sort();
             ids.dedup();

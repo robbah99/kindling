@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 
+use eframe::egui::{self, Color32, RichText, Stroke, Ui, vec2};
 use kindling_core::backup::{self, Backup, RestoreParts};
 use kindling_core::blocks::{self, AMP, Block, CAB};
 use kindling_core::ir::{self, CabIr};
 use kindling_core::params::{self, Param, Scope};
 use kindling_core::preset::{self, Preset, UserCab};
 use kindling_core::protocol::{Model, Version};
-use eframe::egui::{self, Color32, RichText, Stroke, Ui, vec2};
 
 use crate::widgets::{self as w, AMBER, LINE, MUTED, RAISED, TEAL, TEXT};
 use crate::worker::{CabSave, Cmd, Ev, Worker};
@@ -128,7 +128,8 @@ impl App {
             restore_check: None,
             last_poll: std::time::Instant::now(),
             unit_switched: None,
-            shot: std::env::var_os("KINDLING_SCREENSHOT").map(|p| (PathBuf::from(p), std::time::Instant::now(), false)),
+            shot: std::env::var_os("KINDLING_SCREENSHOT")
+                .map(|p| (PathBuf::from(p), std::time::Instant::now(), false)),
         }
         .with_debug_tab()
     }
@@ -145,7 +146,11 @@ impl App {
             Ok("stage") => self.stage = true,
             _ => {}
         }
-        if let Some(n) = std::env::var("KINDLING_PRESET").ok().and_then(|v| v.parse::<u8>().ok()).filter(|n| (1..=128).contains(n)) {
+        if let Some(n) = std::env::var("KINDLING_PRESET")
+            .ok()
+            .and_then(|v| v.parse::<u8>().ok())
+            .filter(|n| (1..=128).contains(n))
+        {
             self.worker.send(Cmd::LoadPreset(n - 1));
         }
         self
@@ -156,33 +161,65 @@ impl App {
             && let (Some(sv), Some(ed)) = (&self.saved, &self.edit)
             && sv != ed
         {
-            eprintln!("dirty: params_eq={} name_eq={} cab_eq={} ir_eq={} diff={:?}", sv.params == ed.params, sv.name == ed.name, sv.cab_name == ed.cab_name, sv.cab_ir == ed.cab_ir,
-                self.diff().iter().map(|(p, a, b)| format!("{}:{}->{}", p.name.trim(), a, b)).collect::<Vec<_>>());
+            eprintln!(
+                "dirty: params_eq={} name_eq={} cab_eq={} ir_eq={} diff={:?}",
+                sv.params == ed.params,
+                sv.name == ed.name,
+                sv.cab_name == ed.cab_name,
+                sv.cab_ir == ed.cab_ir,
+                self.diff()
+                    .iter()
+                    .map(|(p, a, b)| format!("{}:{}->{}", p.name.trim(), a, b))
+                    .collect::<Vec<_>>()
+            );
         }
         if self.shot.is_some() && self.tab == Tab::Cabinets {
             self.request_cab();
         }
-        let Some((path, start, requested)) = &mut self.shot else { return };
+        let Some((path, start, requested)) = &mut self.shot else {
+            return;
+        };
         let loaded = match self.tab {
             Tab::Cabinets => !self.user_cabs.is_empty() && self.cab_known,
             Tab::Controls | Tab::Globals => !self.globals.is_empty(),
-            _ => self.edit.is_some() && std::env::var("KINDLING_PRESET").ok().and_then(|v| v.parse::<u8>().ok()).is_none_or(|n| self.slot == Some(n - 1)),
+            _ => {
+                self.edit.is_some()
+                    && std::env::var("KINDLING_PRESET")
+                        .ok()
+                        .and_then(|v| v.parse::<u8>().ok())
+                        .is_none_or(|n| self.slot == Some(n - 1))
+            }
         };
-        let ready = self.busy.is_none() && !self.names.is_empty() && loaded && start.elapsed().as_secs_f32() > 3.0;
+        let ready = self.busy.is_none()
+            && !self.names.is_empty()
+            && loaded
+            && start.elapsed().as_secs_f32() > 3.0;
         // KINDLING_SCREENSHOT_AFTER=<s>: take it after that long even without a pedal (CI smoke test).
-        let after = std::env::var("KINDLING_SCREENSHOT_AFTER").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(120.0);
+        let after = std::env::var("KINDLING_SCREENSHOT_AFTER")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or(120.0);
         if !*requested && (ready || start.elapsed().as_secs_f32() > after) {
             *requested = true;
-            eprintln!("screenshot requested at {:.1}s (ready={ready})", start.elapsed().as_secs_f32());
+            eprintln!(
+                "screenshot requested at {:.1}s (ready={ready})",
+                start.elapsed().as_secs_f32()
+            );
             let path = path.clone();
             let c = ctx.clone();
             ctx.request_screenshot(move |image| {
                 let f = std::fs::File::create(&path).expect("screenshot file");
-                let mut enc = png::Encoder::new(std::io::BufWriter::new(f), image.resolution()[0] as u32, image.resolution()[1] as u32);
+                let mut enc = png::Encoder::new(
+                    std::io::BufWriter::new(f),
+                    image.resolution()[0] as u32,
+                    image.resolution()[1] as u32,
+                );
                 enc.set_color(png::ColorType::Rgba);
                 enc.set_depth(png::BitDepth::Eight);
                 let bytes: Vec<u8> = image.pixels().iter().flat_map(|c| c.to_array()).collect();
-                enc.write_header().and_then(|mut w| w.write_image_data(&bytes)).expect("png");
+                enc.write_header()
+                    .and_then(|mut w| w.write_image_data(&bytes))
+                    .expect("png");
                 eprintln!("screenshot saved");
                 c.send_viewport_cmd(egui::ViewportCommand::Close);
                 c.request_repaint();
@@ -203,7 +240,16 @@ impl App {
         while let Ok(ev) = self.worker.rx.try_recv() {
             match ev {
                 Ev::Connected(v) => {
-                    self.status = format!("Connected · {} · DSP {}.{}.{} · System {}.{}.{}", v.model(), v.dsp[0], v.dsp[1], v.dsp[2], v.system[0], v.system[1], v.system[2]);
+                    self.status = format!(
+                        "Connected · {} · DSP {}.{}.{} · System {}.{}.{}",
+                        v.model(),
+                        v.dsp[0],
+                        v.dsp[1],
+                        v.dsp[2],
+                        v.system[0],
+                        v.system[1],
+                        v.system[2]
+                    );
                     self.version = Some(v);
                 }
                 Ev::Disconnected(why) => {
@@ -232,7 +278,10 @@ impl App {
                 }
                 Ev::PresetCab(slot, irr) => {
                     if self.slot == Some(slot) && !self.cab_changed {
-                        for p in [self.saved.as_mut(), self.edit.as_mut()].into_iter().flatten() {
+                        for p in [self.saved.as_mut(), self.edit.as_mut()]
+                            .into_iter()
+                            .flatten()
+                        {
                             p.cab_ir = irr.clone();
                         }
                         self.cab_known = true;
@@ -303,7 +352,8 @@ impl App {
     }
 
     fn global(&self, p: &Param) -> f32 {
-        p.id.and_then(|id| self.globals.iter().find(|g| g.0 == id).map(|g| g.1)).unwrap_or(p.default as f32)
+        p.id.and_then(|id| self.globals.iter().find(|g| g.0 == id).map(|g| g.1))
+            .unwrap_or(p.default as f32)
     }
 
     /// Send every parameter that differs between `from` and `to` (A/B compare, revert).
@@ -433,20 +483,42 @@ impl App {
                 self.worker.send(Cmd::LoadGlobals);
             }
             if let Some((f, s)) = &self.busy {
-                ui.add(egui::ProgressBar::new(*f).desired_width(200.0).text(s.as_str()));
+                ui.add(
+                    egui::ProgressBar::new(*f)
+                        .desired_width(200.0)
+                        .text(s.as_str()),
+                );
             } else if self.version.is_some() && self.synced < 128 {
-                ui.label(RichText::new(format!("syncing presets in the background {}/128", self.synced)).color(MUTED).size(11.0));
+                ui.label(
+                    RichText::new(format!(
+                        "syncing presets in the background {}/128",
+                        self.synced
+                    ))
+                    .color(MUTED)
+                    .size(11.0),
+                );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(cur) = self.unit_switched {
-                ui.label(RichText::new(format!("The pedal switched to preset {}. Your unsaved edits are still here.", cur + 1)).color(AMBER).size(12.0));
-                if ui.small_button("Load it").clicked() {
-                    self.unit_switched = None;
-                    self.worker.send(Cmd::LoadPreset(cur));
+                    ui.label(
+                        RichText::new(format!(
+                            "The pedal switched to preset {}. Your unsaved edits are still here.",
+                            cur + 1
+                        ))
+                        .color(AMBER)
+                        .size(12.0),
+                    );
+                    if ui.small_button("Load it").clicked() {
+                        self.unit_switched = None;
+                        self.worker.send(Cmd::LoadPreset(cur));
+                    }
                 }
-            }
-            if let Some(m) = self.log.last() {
-                    let col = if m.starts_with("Error") { Color32::from_rgb(0xE5, 0x6B, 0x6B) } else { MUTED };
+                if let Some(m) = self.log.last() {
+                    let col = if m.starts_with("Error") {
+                        Color32::from_rgb(0xE5, 0x6B, 0x6B)
+                    } else {
+                        MUTED
+                    };
                     ui.label(RichText::new(m).color(col).size(12.0));
                 }
             });
@@ -457,41 +529,62 @@ impl App {
 
     fn preset_list(&mut self, ui: &mut Ui) {
         w::heading(ui, "Presets");
-        ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Search…").desired_width(f32::INFINITY));
+        ui.add(
+            egui::TextEdit::singleline(&mut self.filter)
+                .hint_text("Search…")
+                .desired_width(f32::INFINITY),
+        );
         ui.add_space(4.0);
         let f = self.filter.to_lowercase();
         let mut clicked = None;
         let mut swap = None;
         let mut clear = None;
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            for (i, n) in self.names.iter().enumerate() {
-                if !f.is_empty() && !n.to_lowercase().contains(&f) && !(i + 1).to_string().starts_with(&f) {
-                    continue;
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                for (i, n) in self.names.iter().enumerate() {
+                    if !f.is_empty()
+                        && !n.to_lowercase().contains(&f)
+                        && !(i + 1).to_string().starts_with(&f)
+                    {
+                        continue;
+                    }
+                    let sel = self.slot == Some(i as u8);
+                    let empty = preset::is_empty_name(n);
+                    let text = RichText::new(format!("{:03}  {n}", i + 1))
+                        .color(if sel {
+                            AMBER
+                        } else if empty {
+                            MUTED
+                        } else {
+                            TEXT
+                        })
+                        .monospace();
+                    let r = ui.add(
+                        egui::Button::selectable(sel, text)
+                            .right_text("")
+                            .min_size(vec2(ui.available_width(), 22.0)),
+                    );
+                    if r.clicked() {
+                        clicked = Some(i as u8);
+                    }
+                    r.context_menu(|ui| {
+                        if ui.button("Clear (make Empty)…").clicked() {
+                            clear = Some(i as u8);
+                            ui.close();
+                        }
+                        ui.separator();
+                        if i > 0 && ui.button("Move up").clicked() {
+                            swap = Some((i as u8, i as u8 - 1));
+                            ui.close();
+                        }
+                        if i < 127 && ui.button("Move down").clicked() {
+                            swap = Some((i as u8, i as u8 + 1));
+                            ui.close();
+                        }
+                    });
                 }
-                let sel = self.slot == Some(i as u8);
-                let empty = preset::is_empty_name(n);
-                let text = RichText::new(format!("{:03}  {n}", i + 1)).color(if sel { AMBER } else if empty { MUTED } else { TEXT }).monospace();
-                let r = ui.add(egui::Button::selectable(sel, text).right_text("").min_size(vec2(ui.available_width(), 22.0)));
-                if r.clicked() {
-                    clicked = Some(i as u8);
-                }
-                r.context_menu(|ui| {
-                    if ui.button("Clear (make Empty)…").clicked() {
-                        clear = Some(i as u8);
-                        ui.close();
-                    }
-                    ui.separator();
-                    if i > 0 && ui.button("Move up").clicked() {
-                        swap = Some((i as u8, i as u8 - 1));
-                        ui.close();
-                    }
-                    if i < 127 && ui.button("Move down").clicked() {
-                        swap = Some((i as u8, i as u8 + 1));
-                        ui.close();
-                    }
-                });
-            }
-        });
+            });
         if let Some(s) = clicked {
             self.select_preset(s);
         }
@@ -512,12 +605,16 @@ impl App {
     // ---------------------------------------------------------------- edit
 
     fn diff(&self) -> Vec<(&'static Param, f32, f32)> {
-        let (Some(s), Some(e)) = (&self.saved, &self.edit) else { return vec![] };
+        let (Some(s), Some(e)) = (&self.saved, &self.edit) else {
+            return vec![];
+        };
         e.params
             .iter()
             .filter_map(|&(id, v)| {
                 let old = s.get(id).unwrap_or(f32::NAN);
-                (old != v).then(|| params::by_id(Scope::Preset, id).map(|p| (p, old, v))).flatten()
+                (old != v)
+                    .then(|| params::by_id(Scope::Preset, id).map(|p| (p, old, v)))
+                    .flatten()
             })
             .collect()
     }
@@ -534,47 +631,69 @@ impl App {
         let mut pre_box = egui::Rect::NOTHING;
         let mut post_box = egui::Rect::NOTHING;
         // Debug: KINDLING_DRAG=<code> shows the drop markers as if that block were dragged.
-        let debug_drag = std::env::var("KINDLING_DRAG").ok().and_then(|c| blocks::BLOCKS.iter().find(|b| b.code == c).copied());
-        let dragging = egui::DragAndDrop::payload::<Block>(ui.ctx()).map(|b| *b).or(debug_drag).filter(|b| b.mobility() != Mobility::Fixed);
+        let debug_drag = std::env::var("KINDLING_DRAG")
+            .ok()
+            .and_then(|c| blocks::BLOCKS.iter().find(|b| b.code == c).copied());
+        let dragging = egui::DragAndDrop::payload::<Block>(ui.ctx())
+            .map(|b| *b)
+            .or(debug_drag)
+            .filter(|b| b.mobility() != Mobility::Fixed);
         // PRE (mono) and POST (stereo) blocks sit in tinted boxes either side of AMP and CAB.
-        let section = |ui: &mut Ui, title: &str, col: Color32, add: &mut dyn FnMut(&mut Ui)| -> egui::Rect {
-            egui::Frame::new()
-                .fill(col.gamma_multiply(0.07))
-                .stroke(Stroke::new(1.0, col.gamma_multiply(0.5)))
-                .corner_radius(10)
-                .inner_margin(egui::Margin { left: 8, right: 8, top: 4, bottom: 8 })
-                .show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(title).color(col).size(10.0).strong());
-                        ui.horizontal(|ui| add(ui));
+        let section =
+            |ui: &mut Ui, title: &str, col: Color32, add: &mut dyn FnMut(&mut Ui)| -> egui::Rect {
+                egui::Frame::new()
+                    .fill(col.gamma_multiply(0.07))
+                    .stroke(Stroke::new(1.0, col.gamma_multiply(0.5)))
+                    .corner_radius(10)
+                    .inner_margin(egui::Margin {
+                        left: 8,
+                        right: 8,
+                        top: 4,
+                        bottom: 8,
+                    })
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(title).color(col).size(10.0).strong());
+                            ui.horizontal(|ui| add(ui));
+                        });
+                    })
+                    .response
+                    .rect
+            };
+        egui::ScrollArea::horizontal()
+            .id_salt("chain")
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("IN").color(MUTED).size(11.0));
+                    pre_box = section(ui, "PRE · MONO", AMBER, &mut |ui| {
+                        for b in &pre {
+                            let r =
+                                chip(ui, b, &e, self.block == *b, AMBER, &mut pick, &mut toggle);
+                            pre_rects.push((*b, r.rect));
+                        }
                     });
-                })
-                .response
-                .rect
-        };
-        egui::ScrollArea::horizontal().id_salt("chain").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("IN").color(MUTED).size(11.0));
-                pre_box = section(ui, "PRE · MONO", AMBER, &mut |ui| {
-                    for b in &pre {
-                        let r = chip(ui, b, &e, self.block == *b, AMBER, &mut pick, &mut toggle);
-                        pre_rects.push((*b, r.rect));
+                    arrow(ui, MUTED, false);
+                    for b in [AMP, CAB] {
+                        chip(
+                            ui,
+                            &b,
+                            &e,
+                            self.block == b,
+                            if b == AMP { AMBER } else { TEAL },
+                            &mut pick,
+                            &mut toggle,
+                        );
                     }
+                    arrow(ui, TEAL, true);
+                    post_box = section(ui, "POST · STEREO", TEAL, &mut |ui| {
+                        for b in &post {
+                            let r = chip(ui, b, &e, self.block == *b, TEAL, &mut pick, &mut toggle);
+                            post_rects.push((*b, r.rect));
+                        }
+                    });
+                    ui.label(RichText::new("OUT").color(MUTED).size(11.0));
                 });
-                arrow(ui, MUTED, false);
-                for b in [AMP, CAB] {
-                    chip(ui, &b, &e, self.block == b, if b == AMP { AMBER } else { TEAL }, &mut pick, &mut toggle);
-                }
-                arrow(ui, TEAL, true);
-                post_box = section(ui, "POST · STEREO", TEAL, &mut |ui| {
-                    for b in &post {
-                        let r = chip(ui, b, &e, self.block == *b, TEAL, &mut pick, &mut toggle);
-                        post_rects.push((*b, r.rect));
-                    }
-                });
-                ui.label(RichText::new("OUT").color(MUTED).size(11.0));
             });
-        });
         ui.label(RichText::new("Click a block to edit · double-click to switch it on/off · blocks with dots in the corner can be dragged (hover one to see where it can go)").color(MUTED).size(11.0));
         if let Some(b) = pick {
             self.block = b;
@@ -593,11 +712,31 @@ impl App {
                 p2.set(id, (ins.min + i as f64) as f32);
                 let side = b.side(&p2);
                 let (pre2, post2) = blocks::chain(&p2);
-                let (list, rects, bx) = if side == Side::Pre { (&pre2, &pre_rects, pre_box) } else { (&post2, &post_rects, post_box) };
-                let Some(at) = list.iter().position(|c| *c == b) else { continue };
-                let rect_of = |c: &Block| rects.iter().find(|(r, _)| r == c && *r != b).map(|(_, r)| *r);
-                let left = list[..at].iter().rev().filter(|c| **c != b).find_map(&rect_of).map(|r| r.right());
-                let right = list[at + 1..].iter().filter(|c| **c != b).find_map(&rect_of).map(|r| r.left());
+                let (list, rects, bx) = if side == Side::Pre {
+                    (&pre2, &pre_rects, pre_box)
+                } else {
+                    (&post2, &post_rects, post_box)
+                };
+                let Some(at) = list.iter().position(|c| *c == b) else {
+                    continue;
+                };
+                let rect_of = |c: &Block| {
+                    rects
+                        .iter()
+                        .find(|(r, _)| r == c && *r != b)
+                        .map(|(_, r)| *r)
+                };
+                let left = list[..at]
+                    .iter()
+                    .rev()
+                    .filter(|c| **c != b)
+                    .find_map(&rect_of)
+                    .map(|r| r.right());
+                let right = list[at + 1..]
+                    .iter()
+                    .filter(|c| **c != b)
+                    .find_map(&rect_of)
+                    .map(|r| r.left());
                 let x = match (left, right) {
                     (Some(l), Some(r)) => (l + r) / 2.0,
                     (Some(l), None) => l + 5.0,
@@ -609,24 +748,59 @@ impl App {
                 }
             }
             let pointer = ui.ctx().pointer_latest_pos();
-            let in_box = |side: Side| pointer.is_some_and(|p| if side == Side::Pre { pre_box.contains(p) } else { post_box.contains(p) });
+            let in_box = |side: Side| {
+                pointer.is_some_and(|p| {
+                    if side == Side::Pre {
+                        pre_box.contains(p)
+                    } else {
+                        post_box.contains(p)
+                    }
+                })
+            };
             // The marker a drop would choose: nearest one in the box under the pointer.
-            let chosen = pointer.and_then(|p| marks.iter().filter(|m| in_box(m.1)).min_by(|a, c| (a.2 - p.x).abs().total_cmp(&(c.2 - p.x).abs())).cloned());
-            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop-marks")));
+            let chosen = pointer.and_then(|p| {
+                marks
+                    .iter()
+                    .filter(|m| in_box(m.1))
+                    .min_by(|a, c| (a.2 - p.x).abs().total_cmp(&(c.2 - p.x).abs()))
+                    .cloned()
+            });
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("drop-marks"),
+            ));
             for m in &marks {
                 let bx = if m.1 == Side::Pre { pre_box } else { post_box };
                 let col = if m.1 == Side::Pre { AMBER } else { TEAL };
                 let (top, bottom) = (bx.top() + 16.0, bx.bottom() - 6.0);
                 let is_chosen = chosen.as_ref().is_some_and(|c| c.0 == m.0);
-                let (w, c) = if is_chosen { (5.0, col) } else { (3.0, col.gamma_multiply(0.6)) };
-                painter.line_segment([egui::pos2(m.2, top), egui::pos2(m.2, bottom)], Stroke::new(w, c));
+                let (w, c) = if is_chosen {
+                    (5.0, col)
+                } else {
+                    (3.0, col.gamma_multiply(0.6))
+                };
+                painter.line_segment(
+                    [egui::pos2(m.2, top), egui::pos2(m.2, bottom)],
+                    Stroke::new(w, c),
+                );
                 for y in [top, bottom] {
                     painter.circle_filled(egui::pos2(m.2, y), w, c);
                 }
                 if is_chosen {
-                    let label = if m.3 == "PRE" || m.3 == "POST" { format!("{} to {}", b.code, m.3) } else { m.3.clone() };
-                    let gal = painter.layout_no_wrap(label, egui::FontId::proportional(12.0), Color32::BLACK);
-                    let r = egui::Rect::from_center_size(egui::pos2(m.2, bx.top() - 2.0), gal.size() + vec2(10.0, 4.0));
+                    let label = if m.3 == "PRE" || m.3 == "POST" {
+                        format!("{} to {}", b.code, m.3)
+                    } else {
+                        m.3.clone()
+                    };
+                    let gal = painter.layout_no_wrap(
+                        label,
+                        egui::FontId::proportional(12.0),
+                        Color32::BLACK,
+                    );
+                    let r = egui::Rect::from_center_size(
+                        egui::pos2(m.2, bx.top() - 2.0),
+                        gal.size() + vec2(10.0, 4.0),
+                    );
                     painter.rect_filled(r, 4.0, col);
                     painter.galley(r.min + vec2(5.0, 2.0), gal, Color32::BLACK);
                 }
@@ -660,7 +834,13 @@ impl App {
         ui.horizontal(|ui| {
             ui.heading(b.name);
             let on = b.is_on(&e);
-            ui.label(RichText::new(if on { "ON" } else { "BYPASSED" }).color(if on { AMBER } else { MUTED }));
+            ui.label(
+                RichText::new(if on { "ON" } else { "BYPASSED" }).color(if on {
+                    AMBER
+                } else {
+                    MUTED
+                }),
+            );
         });
         ui.add_space(6.0);
         egui::ScrollArea::vertical().id_salt("insp").show(ui, |ui| {
@@ -745,10 +925,22 @@ impl App {
         let mut revert = None;
         for (p, old, new) in &d {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(params::group_name(p.group)).color(MUTED).size(11.0));
+                ui.label(
+                    RichText::new(params::group_name(p.group))
+                        .color(MUTED)
+                        .size(11.0),
+                );
                 ui.label(p.name.trim());
-                ui.label(RichText::new(format!("{} to {}", p.format(*old), p.format(*new))).monospace().color(AMBER));
-                if ui.small_button("Undo").on_hover_text("Back to the saved value").clicked() {
+                ui.label(
+                    RichText::new(format!("{} to {}", p.format(*old), p.format(*new)))
+                        .monospace()
+                        .color(AMBER),
+                );
+                if ui
+                    .small_button("Undo")
+                    .on_hover_text("Back to the saved value")
+                    .clicked()
+                {
                     revert = Some((*p, *old));
                 }
             });
@@ -756,16 +948,22 @@ impl App {
         if let Some((p, v)) = revert {
             self.set_preset_param(p, v);
         }
-        if !d.is_empty() && ui.button("Revert all").clicked()
-            && let (Some(s), Some(e)) = (self.saved.clone(), &self.edit) {
-                self.send_diff(e, &s);
-                self.edit = Some(s);
-            }
+        if !d.is_empty()
+            && ui.button("Revert all").clicked()
+            && let (Some(s), Some(e)) = (self.saved.clone(), &self.edit)
+        {
+            self.send_diff(e, &s);
+            self.edit = Some(s);
+        }
         ui.add_space(12.0);
         if let Some(slot) = self.slot {
             w::heading(ui, "Preset");
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.rename_to).char_limit(preset::PRESET_NAME_LEN).desired_width(150.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.rename_to)
+                        .char_limit(preset::PRESET_NAME_LEN)
+                        .desired_width(150.0),
+                );
                 if ui.button("Rename").clicked() {
                     let n = preset::clean_name(&self.rename_to, preset::PRESET_NAME_LEN);
                     if let Some(e) = self.edit.as_mut() {
@@ -781,7 +979,8 @@ impl App {
                 }
             });
             ui.horizontal(|ui| {
-                let export = ui.button("Export .pre…").clicked() || (self.export_pending && self.cab_known);
+                let export =
+                    ui.button("Export .pre…").clicked() || (self.export_pending && self.cab_known);
                 if export && !self.cab_known {
                     // A .pre carries the cabinet IR: read it first, then come back here.
                     self.export_pending = true;
@@ -789,7 +988,10 @@ impl App {
                 } else if export {
                     self.export_pending = false;
                     if let Some(e) = &self.edit
-                        && let Some(path) = rfd::FileDialog::new().add_filter("Preset", &["pre"]).set_file_name(format!("{}.pre", e.name)).save_file()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Preset", &["pre"])
+                            .set_file_name(format!("{}.pre", e.name))
+                            .save_file()
                     {
                         let r = std::fs::write(&path, e.to_file(slot as u16).to_text());
                         self.log.push(match r {
@@ -798,10 +1000,19 @@ impl App {
                         });
                     }
                 }
-                if ui.button("Import .pre…").on_hover_text("Loads into the editor; Save writes it to the pedal").clicked()
-                    && let Some(path) = rfd::FileDialog::new().add_filter("Preset", &["pre"]).pick_file()
+                if ui
+                    .button("Import .pre…")
+                    .on_hover_text("Loads into the editor; Save writes it to the pedal")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Preset", &["pre"])
+                        .pick_file()
                 {
-                    match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| kindling_core::datafile::DataFile::parse(&t).map_err(|e| e.to_string())) {
+                    match std::fs::read_to_string(&path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|t| {
+                            kindling_core::datafile::DataFile::parse(&t).map_err(|e| e.to_string())
+                        }) {
                         Ok(f) => match Preset::from_file(&f) {
                             Some(p) => {
                                 if let Some(cur) = &self.edit {
@@ -810,7 +1021,8 @@ impl App {
                                 self.edit = Some(p);
                                 self.cab_known = true;
                                 self.cab_changed = true;
-                                self.log.push("Imported preset: press Save to store it".into());
+                                self.log
+                                    .push("Imported preset: press Save to store it".into());
                             }
                             None => self.log.push("Error: not a preset file".into()),
                         },
@@ -938,7 +1150,12 @@ impl App {
             _ => 12,
         };
         let fs: Vec<&'static Param> = params::all().iter().filter(|p| p.group == 21).collect();
-        let switches: Vec<&'static Param> = fs.iter().copied().filter(|p| p.name.starts_with("Footswitch")).take(count).collect();
+        let switches: Vec<&'static Param> = fs
+            .iter()
+            .copied()
+            .filter(|p| p.name.starts_with("Footswitch"))
+            .take(count)
+            .collect();
         egui::ScrollArea::vertical().id_salt("ctl").show(ui, |ui| {
             ui.label(RichText::new(format!("{count} footswitches on this model. Modes are global; \"Preset assign\" lets each preset choose (block Button settings).")).color(MUTED));
             ui.add_space(4.0);
@@ -1071,20 +1288,53 @@ impl App {
         // The pedal's "Options" group is large; split it into topics. Other groups with
         // global settings get a card each. Expression pedals and footswitches are on Controls.
         let topics: [(&str, &[&str]); 5] = [
-            ("Outputs", &["Main Level", "Aux Level", "Phones Level", "Main Mode", "Aux Mode", "Level Assign"]),
+            (
+                "Outputs",
+                &[
+                    "Main Level",
+                    "Aux Level",
+                    "Phones Level",
+                    "Main Mode",
+                    "Aux Mode",
+                    "Level Assign",
+                ],
+            ),
             ("MIDI", &["MIDI In", "MIDI Out", "MIDI Thru", "MIDI Clock"]),
             ("Tempo", &["TapTmpo Mode", "Global BPM"]),
             ("Tuner", &["Tuner Ref", "Tuner Silent", "Silenc Enabl"]),
-            ("Presets & display", &["Preset Index", "Default Prst", "Contrast"]),
+            (
+                "Presets & display",
+                &["Preset Index", "Default Prst", "Contrast"],
+            ),
         ];
-        let global = |name: &str| params::all().iter().find(|p| p.scope == Scope::Global && p.group == 22 && p.name.trim() == name);
-        let mut cards: Vec<(String, Vec<&'static Param>)> = topics.iter().map(|(t, names)| (t.to_string(), names.iter().filter_map(|n| global(n)).collect())).collect();
-        let mut groups: Vec<u32> = params::all().iter().filter(|p| p.scope == Scope::Global && !matches!(p.group, 20..=22)).map(|p| p.group).collect();
+        let global = |name: &str| {
+            params::all()
+                .iter()
+                .find(|p| p.scope == Scope::Global && p.group == 22 && p.name.trim() == name)
+        };
+        let mut cards: Vec<(String, Vec<&'static Param>)> = topics
+            .iter()
+            .map(|(t, names)| {
+                (
+                    t.to_string(),
+                    names.iter().filter_map(|n| global(n)).collect(),
+                )
+            })
+            .collect();
+        let mut groups: Vec<u32> = params::all()
+            .iter()
+            .filter(|p| p.scope == Scope::Global && !matches!(p.group, 20..=22))
+            .map(|p| p.group)
+            .collect();
         groups.dedup();
         for g in groups {
             let ps: Vec<&'static Param> = params::all()
                 .iter()
-                .filter(|p| p.scope == Scope::Global && p.group == g && !(g == 12 && (p.name.starts_with("Heel") || p.name.starts_with("Toe"))))
+                .filter(|p| {
+                    p.scope == Scope::Global
+                        && p.group == g
+                        && !(g == 12 && (p.name.starts_with("Heel") || p.name.starts_with("Toe")))
+                })
                 .collect();
             let title = match g {
                 2 => "Cabinet output".to_string(),
@@ -1140,14 +1390,27 @@ impl App {
     fn backup_card(&mut self, ui: &mut Ui) {
         ui.label(RichText::new("Saves all 128 presets, 32 user cabinets and the global settings to an .abu file (compatible with the original editor). About 11 minutes.").color(MUTED));
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.backup_path).desired_width(ui.available_width() - 150.0));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.backup_path)
+                    .desired_width(ui.available_width() - 150.0),
+            );
             if ui.button("…").clicked()
-                && let Some(p) = rfd::FileDialog::new().add_filter("Backup", &["abu"]).set_file_name("amplifire-backup.abu").save_file()
+                && let Some(p) = rfd::FileDialog::new()
+                    .add_filter("Backup", &["abu"])
+                    .set_file_name("amplifire-backup.abu")
+                    .save_file()
             {
                 self.backup_path = p.display().to_string();
             }
-            if ui.add_enabled(self.version.is_some() && self.busy.is_none(), egui::Button::new("Back up now")).clicked() {
-                self.worker.send(Cmd::Backup(expand_home(&self.backup_path)));
+            if ui
+                .add_enabled(
+                    self.version.is_some() && self.busy.is_none(),
+                    egui::Button::new("Back up now"),
+                )
+                .clicked()
+            {
+                self.worker
+                    .send(Cmd::Backup(expand_home(&self.backup_path)));
                 self.backup_path = default_backup_path();
             }
         });
@@ -1156,11 +1419,20 @@ impl App {
     fn restore_card(&mut self, ui: &mut Ui) {
         ui.label(RichText::new("From one of your backups, or from a factory set such as AF-Final-Prod-Backup-12-2-16.abu. What will be overwritten is saved to a safety backup first.").color(MUTED));
         ui.horizontal(|ui| {
-            if ui.add(egui::TextEdit::singleline(&mut self.restore_path).hint_text("backup file").desired_width(ui.available_width() - 40.0)).changed() {
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.restore_path)
+                        .hint_text("backup file")
+                        .desired_width(ui.available_width() - 40.0),
+                )
+                .changed()
+            {
                 self.restore_check = None;
             }
             if ui.button("…").clicked()
-                && let Some(p) = rfd::FileDialog::new().add_filter("Backup", &["abu"]).pick_file()
+                && let Some(p) = rfd::FileDialog::new()
+                    .add_filter("Backup", &["abu"])
+                    .pick_file()
             {
                 self.restore_path = p.display().to_string();
                 self.restore_check = None;
@@ -1168,9 +1440,15 @@ impl App {
         });
         ui.horizontal(|ui| {
             let mut ch = false;
-            ch |= ui.checkbox(&mut self.restore_presets, "All presets").changed();
-            ch |= ui.checkbox(&mut self.restore_cabs, "All user cabinets").changed();
-            ch |= ui.checkbox(&mut self.restore_globals, "Global settings").changed();
+            ch |= ui
+                .checkbox(&mut self.restore_presets, "All presets")
+                .changed();
+            ch |= ui
+                .checkbox(&mut self.restore_cabs, "All user cabinets")
+                .changed();
+            ch |= ui
+                .checkbox(&mut self.restore_globals, "Global settings")
+                .changed();
             if ch {
                 self.restore_check = None;
             }
@@ -1181,7 +1459,14 @@ impl App {
         if let Some(issues) = &self.restore_check {
             if issues.is_empty() {
                 ui.label(RichText::new("Backup looks good.").color(TEAL));
-                if ui.add_enabled(self.version.is_some() && self.busy.is_none(), egui::Button::new(RichText::new("Restore…").color(Color32::BLACK)).fill(AMBER)).clicked() {
+                if ui
+                    .add_enabled(
+                        self.version.is_some() && self.busy.is_none(),
+                        egui::Button::new(RichText::new("Restore…").color(Color32::BLACK))
+                            .fill(AMBER),
+                    )
+                    .clicked()
+                {
                     self.confirm = Some(Confirm::Restore);
                 }
             } else {
@@ -1194,14 +1479,25 @@ impl App {
 
     fn parts(&self) -> RestoreParts {
         RestoreParts {
-            presets: if self.restore_presets { (0..backup::PRESETS).collect() } else { vec![] },
-            cabs: if self.restore_cabs { (0..backup::USER_CABS).collect() } else { vec![] },
+            presets: if self.restore_presets {
+                (0..backup::PRESETS).collect()
+            } else {
+                vec![]
+            },
+            cabs: if self.restore_cabs {
+                (0..backup::USER_CABS).collect()
+            } else {
+                vec![]
+            },
             globals: self.restore_globals,
         }
     }
 
     fn check_restore(&self) -> Vec<String> {
-        let b = match std::fs::File::open(expand_home(&self.restore_path)).map_err(|e| e.to_string()).and_then(Backup::read) {
+        let b = match std::fs::File::open(expand_home(&self.restore_path))
+            .map_err(|e| e.to_string())
+            .and_then(Backup::read)
+        {
             Ok(b) => b,
             Err(e) => return vec![e],
         };
@@ -1210,7 +1506,10 @@ impl App {
             return vec!["Choose what to restore.".into()];
         }
         let ids: Vec<u32> = self.globals.iter().map(|g| g.0).collect();
-        backup::check_restore(&b, &parts, (!ids.is_empty()).then_some(ids.as_slice())).iter().map(|i| i.to_string()).collect()
+        backup::check_restore(&b, &parts, (!ids.is_empty()).then_some(ids.as_slice()))
+            .iter()
+            .map(|i| i.to_string())
+            .collect()
     }
 
     // ---------------------------------------------------------------- confirm dialog
@@ -1219,7 +1518,10 @@ impl App {
     fn step_preset(&self, dir: i32) -> Option<u8> {
         let n = self.names.len() as i32;
         let start = self.slot? as i32;
-        (1..n).map(|k| (start + dir * k).rem_euclid(n)).find(|&i| !preset::is_empty_name(&self.names[i as usize])).map(|i| i as u8)
+        (1..n)
+            .map(|k| (start + dir * k).rem_euclid(n))
+            .find(|&i| !preset::is_empty_name(&self.names[i as usize]))
+            .map(|i| i as u8)
     }
 
     /// Stage view: the preset as a big dropdown, effect on/off tiles, amp knobs and the main
@@ -1267,7 +1569,12 @@ impl App {
                 go = self.step_preset(-1);
             }
             let slot = self.slot.unwrap_or(0);
-            let title = format!("{:03}  {}{}", slot + 1, e.name, if self.dirty() { "  *" } else { "" });
+            let title = format!(
+                "{:03}  {}{}",
+                slot + 1,
+                e.name,
+                if self.dirty() { "  *" } else { "" }
+            );
             let width = (ui.available_width() - 84.0 - 280.0).max(300.0);
             ui.scope(|ui| {
                 ui.spacing_mut().interact_size.y = 84.0;
@@ -1291,17 +1598,31 @@ impl App {
                 go = self.step_preset(1);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new(RichText::new("Exit stage").size(18.0)).min_size(vec2(130.0, 48.0))).clicked() {
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Exit stage").size(18.0))
+                            .min_size(vec2(130.0, 48.0)),
+                    )
+                    .clicked()
+                {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
                     self.stage = false;
                 }
                 // Red while there are unsaved tweaks; one click saves to this slot, no dialog.
                 let dirty = self.dirty();
                 let red = Color32::from_rgb(0xD9, 0x4A, 0x3F);
-                let save = egui::Button::new(RichText::new("Save").size(18.0).strong().color(if dirty { Color32::WHITE } else { MUTED }))
+                let save =
+                    egui::Button::new(RichText::new("Save").size(18.0).strong().color(if dirty {
+                        Color32::WHITE
+                    } else {
+                        MUTED
+                    }))
                     .fill(if dirty { red } else { RAISED })
                     .min_size(vec2(110.0, 48.0));
-                if ui.add_enabled(dirty, save).on_hover_text("Save the tweaks to this preset (Ctrl+S)").clicked()
+                if ui
+                    .add_enabled(dirty, save)
+                    .on_hover_text("Save the tweaks to this preset (Ctrl+S)")
+                    .clicked()
                     && let Some(s) = self.slot
                 {
                     self.save_to(s);
@@ -1313,8 +1634,14 @@ impl App {
         // Effect tiles in signal order.
         w::heading(ui, "Effects: tap to switch on/off");
         let (pre, post) = blocks::chain(&e);
-        let tiles: Vec<(Block, bool)> = pre.iter().map(|b| (*b, false)).chain(post.iter().map(|b| (*b, true))).collect();
-        let cols = ((ui.available_width() + 12.0) / 190.0).floor().clamp(4.0, 9.0) as usize;
+        let tiles: Vec<(Block, bool)> = pre
+            .iter()
+            .map(|b| (*b, false))
+            .chain(post.iter().map(|b| (*b, true)))
+            .collect();
+        let cols = ((ui.available_width() + 12.0) / 190.0)
+            .floor()
+            .clamp(4.0, 9.0) as usize;
         let tile_w = (ui.available_width() - 12.0 * (cols as f32 - 1.0)) / cols as f32;
         for row in tiles.chunks(cols) {
             ui.horizontal(|ui| {
@@ -1322,11 +1649,26 @@ impl App {
                 for (b, is_post) in row {
                     let on = b.is_on(&e);
                     let col = if *is_post { TEAL } else { AMBER };
-                    let label = RichText::new(format!("{}\n{}", b.code, if on { "ON" } else { "off" })).size(22.0).strong().color(if on { col } else { MUTED });
+                    let label =
+                        RichText::new(format!("{}\n{}", b.code, if on { "ON" } else { "off" }))
+                            .size(22.0)
+                            .strong()
+                            .color(if on { col } else { MUTED });
                     let btn = egui::Button::new(label)
-                        .fill(if on { col.gamma_multiply(0.12) } else { Color32::from_rgb(0x1A, 0x1D, 0x21) })
-                        .stroke(if on { Stroke::new(2.0, col) } else { Stroke::new(1.0, LINE) });
-                    if ui.add_sized([tile_w, 96.0], btn).on_hover_text(b.name).clicked()
+                        .fill(if on {
+                            col.gamma_multiply(0.12)
+                        } else {
+                            Color32::from_rgb(0x1A, 0x1D, 0x21)
+                        })
+                        .stroke(if on {
+                            Stroke::new(2.0, col)
+                        } else {
+                            Stroke::new(1.0, LINE)
+                        });
+                    if ui
+                        .add_sized([tile_w, 96.0], btn)
+                        .on_hover_text(b.name)
+                        .clicked()
                         && let Some(p) = b.enable_param()
                     {
                         changes.push((p, if on { 0.0 } else { 1.0 }));
@@ -1342,7 +1684,9 @@ impl App {
         let k = 1.6;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 18.0;
-            for name in ["Gain", "Bass", "Mids", "Treble", "Presence", "Master", "Level"] {
+            for name in [
+                "Gain", "Bass", "Mids", "Treble", "Presence", "Master", "Level",
+            ] {
                 if let Some(p) = AMP.param(name) {
                     let mut v = blocks::value(&e, Some(p));
                     let ghost = saved.as_ref().map(|s| blocks::value(s, Some(p)));
@@ -1402,7 +1746,9 @@ impl App {
 
     /// Store the edit copy in slot `s` (the current slot, or Save As).
     fn save_to(&mut self, s: u8) {
-        let Some(mut p) = self.edit.clone() else { return };
+        let Some(mut p) = self.edit.clone() else {
+            return;
+        };
         if Some(s) != self.slot {
             p.name = preset::clean_name(&self.save_as_name, preset::PRESET_NAME_LEN);
         }
@@ -1435,22 +1781,46 @@ impl App {
             ),
             Confirm::SaveTo(s) => (
                 "Save preset",
-                format!("Store the edited preset in slot {} (now \"{}\")?", s + 1, self.names.get(*s as usize).map(String::as_str).unwrap_or("")),
+                format!(
+                    "Store the edited preset in slot {} (now \"{}\")?",
+                    s + 1,
+                    self.names
+                        .get(*s as usize)
+                        .map(String::as_str)
+                        .unwrap_or("")
+                ),
                 "Save",
             ),
-            Confirm::Restore => ("Restore", format!("Write {} to the pedal? A safety backup of what is overwritten is made first.", self.restore_path), "Restore"),
+            Confirm::Restore => (
+                "Restore",
+                format!(
+                    "Write {} to the pedal? A safety backup of what is overwritten is made first.",
+                    self.restore_path
+                ),
+                "Restore",
+            ),
             Confirm::Clear(s) => (
                 "Clear preset",
                 format!(
                     "Replace preset {} (\"{}\") with an empty preset? All its settings and its cabinet IR are lost.",
                     s + 1,
-                    self.names.get(*s as usize).map(String::as_str).unwrap_or("")
+                    self.names
+                        .get(*s as usize)
+                        .map(String::as_str)
+                        .unwrap_or("")
                 ),
                 "Clear",
             ),
             Confirm::WriteCab(s) => (
                 "Write user cabinet",
-                format!("Replace user cabinet {} (\"{}\")?", s + 1, self.user_cabs.get(*s as usize).map(|c| c.name.as_str()).unwrap_or("")),
+                format!(
+                    "Replace user cabinet {} (\"{}\")?",
+                    s + 1,
+                    self.user_cabs
+                        .get(*s as usize)
+                        .map(|c| c.name.as_str())
+                        .unwrap_or("")
+                ),
                 "Write",
             ),
         };
@@ -1469,7 +1839,11 @@ impl App {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let size = vec2(100.0, 28.0);
-                let primary = |t: &str| egui::Button::new(RichText::new(t).color(Color32::BLACK).strong()).fill(AMBER).min_size(size);
+                let primary = |t: &str| {
+                    egui::Button::new(RichText::new(t).color(Color32::BLACK).strong())
+                        .fill(AMBER)
+                        .min_size(size)
+                };
                 if discard {
                     // Switching away from an edited preset: Save is the safe default.
                     if ui.add(primary("Save")).clicked() {
@@ -1503,8 +1877,13 @@ impl App {
             }
             Confirm::SaveTo(s) => self.save_to(s),
             Confirm::Restore => {
-                let safety = expand_home(&format!("{}/pre-restore-{}.abu", backup_dir(), unix_time()));
-                self.worker.send(Cmd::Restore { file: expand_home(&self.restore_path), parts: self.parts(), safety });
+                let safety =
+                    expand_home(&format!("{}/pre-restore-{}.abu", backup_dir(), unix_time()));
+                self.worker.send(Cmd::Restore {
+                    file: expand_home(&self.restore_path),
+                    parts: self.parts(),
+                    safety,
+                });
                 self.worker.send(Cmd::LoadNames);
                 self.worker.send(Cmd::LoadGlobals);
                 self.user_cabs.clear();
@@ -1550,8 +1929,13 @@ fn nav_button(ui: &mut Ui, size: egui::Vec2, right: bool) -> egui::Response {
     let r = ui.add_sized(size, egui::Button::new(""));
     let c = r.rect.center();
     let d = if right { 1.0 } else { -1.0 };
-    let pts = vec![egui::pos2(c.x + 14.0 * d, c.y), egui::pos2(c.x - 10.0 * d, c.y - 16.0), egui::pos2(c.x - 10.0 * d, c.y + 16.0)];
-    ui.painter().add(egui::Shape::convex_polygon(pts, TEXT, Stroke::NONE));
+    let pts = vec![
+        egui::pos2(c.x + 14.0 * d, c.y),
+        egui::pos2(c.x - 10.0 * d, c.y - 16.0),
+        egui::pos2(c.x - 10.0 * d, c.y + 16.0),
+    ];
+    ui.painter()
+        .add(egui::Shape::convex_polygon(pts, TEXT, Stroke::NONE));
     r
 }
 
@@ -1563,13 +1947,33 @@ fn arrow(ui: &mut Ui, color: Color32, double: bool) {
     let st = Stroke::new(1.5, color);
     let ys: &[f32] = if double { &[-3.0, 3.0] } else { &[0.0] };
     for &dy in ys {
-        ui.painter().line_segment([egui::pos2(c.x - 7.0, c.y + dy), egui::pos2(c.x + 6.0, c.y + dy)], st);
+        ui.painter().line_segment(
+            [
+                egui::pos2(c.x - 7.0, c.y + dy),
+                egui::pos2(c.x + 6.0, c.y + dy),
+            ],
+            st,
+        );
     }
-    ui.painter().line_segment([egui::pos2(c.x + 2.0, c.y - 6.0), egui::pos2(c.x + 7.0, c.y)], st);
-    ui.painter().line_segment([egui::pos2(c.x + 2.0, c.y + 6.0), egui::pos2(c.x + 7.0, c.y)], st);
+    ui.painter().line_segment(
+        [egui::pos2(c.x + 2.0, c.y - 6.0), egui::pos2(c.x + 7.0, c.y)],
+        st,
+    );
+    ui.painter().line_segment(
+        [egui::pos2(c.x + 2.0, c.y + 6.0), egui::pos2(c.x + 7.0, c.y)],
+        st,
+    );
 }
 
-fn chip(ui: &mut Ui, b: &Block, e: &Preset, selected: bool, color: Color32, pick: &mut Option<Block>, toggle: &mut Option<Block>) -> egui::Response {
+fn chip(
+    ui: &mut Ui,
+    b: &Block,
+    e: &Preset,
+    selected: bool,
+    color: Color32,
+    pick: &mut Option<Block>,
+    toggle: &mut Option<Block>,
+) -> egui::Response {
     let on = b.is_on(e);
     let label = if b.code == "AMP" {
         let m = blocks::value(e, b.param("Model")) as i32;
@@ -1579,22 +1983,56 @@ fn chip(ui: &mut Ui, b: &Block, e: &Preset, selected: bool, color: Color32, pick
     } else {
         format!("{}\n{}", b.code, if on { "on" } else { "off" })
     };
-    let text = RichText::new(label).color(if on { TEXT } else { MUTED }).size(12.0);
-    let mut btn = egui::Button::new(text).fill(if selected { Color32::from_rgb(0x22, 0x26, 0x2B) } else { RAISED });
-    btn = btn.stroke(if selected { Stroke::new(2.0, color) } else if on { Stroke::new(1.0, color.gamma_multiply(0.6)) } else { Stroke::new(1.0, LINE) });
+    let text = RichText::new(label)
+        .color(if on { TEXT } else { MUTED })
+        .size(12.0);
+    let mut btn = egui::Button::new(text).fill(if selected {
+        Color32::from_rgb(0x22, 0x26, 0x2B)
+    } else {
+        RAISED
+    });
+    btn = btn.stroke(if selected {
+        Stroke::new(2.0, color)
+    } else if on {
+        Stroke::new(1.0, color.gamma_multiply(0.6))
+    } else {
+        Stroke::new(1.0, LINE)
+    });
     let movable = b.mobility() != blocks::Mobility::Fixed;
-    let btn = btn.min_size(vec2(if b.code == "AMP" || b.code == "CAB" { 110.0 } else if movable { 60.0 } else { 50.0 }, 46.0));
-    let r = ui.add(if movable { btn.sense(egui::Sense::click_and_drag()) } else { btn });
+    let btn = btn.min_size(vec2(
+        if b.code == "AMP" || b.code == "CAB" {
+            110.0
+        } else if movable {
+            60.0
+        } else {
+            50.0
+        },
+        46.0,
+    ));
+    let r = ui.add(if movable {
+        btn.sense(egui::Sense::click_and_drag())
+    } else {
+        btn
+    });
     if movable && r.dragged() {
         r.dnd_set_drag_payload(*b);
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         // Follow the pointer with the block's code.
         if let Some(pos) = ui.ctx().pointer_interact_pos() {
-            let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag-chip")));
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::unique("drag-chip"),
+            ));
             let rect = egui::Rect::from_center_size(pos, vec2(56.0, 30.0));
             painter.rect_filled(rect, 6.0, RAISED);
             painter.rect_stroke(rect, 6.0, Stroke::new(2.0, color), egui::StrokeKind::Inside);
-            painter.text(pos, egui::Align2::CENTER_CENTER, b.code, egui::FontId::proportional(13.0), TEXT);
+            painter.text(
+                pos,
+                egui::Align2::CENTER_CENTER,
+                b.code,
+                egui::FontId::proportional(13.0),
+                TEXT,
+            );
         }
     } else if movable && r.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
@@ -1604,14 +2042,19 @@ fn chip(ui: &mut Ui, b: &Block, e: &Preset, selected: bool, color: Color32, pick
         let c = r.rect.right_top() + vec2(-6.0, 7.0);
         for dx in [0.0, 4.0] {
             for dy in [0.0, 4.0, 8.0] {
-                ui.painter().circle_filled(c + vec2(dx - 2.0, dy), 1.2, MUTED);
+                ui.painter()
+                    .circle_filled(c + vec2(dx - 2.0, dy), 1.2, MUTED);
             }
         }
     }
     let hint = match b.mobility() {
         blocks::Mobility::PrePost => "Drag between PRE and POST",
-        blocks::Mobility::WithinPre => "Drag within PRE: before the effects, between effects and EQ, or after the EQ",
-        blocks::Mobility::Anywhere => "Drag to: start of PRE, among PRE effects, end of PRE (before the amp), among POST effects, or end of POST",
+        blocks::Mobility::WithinPre => {
+            "Drag within PRE: before the effects, between effects and EQ, or after the EQ"
+        }
+        blocks::Mobility::Anywhere => {
+            "Drag to: start of PRE, among PRE effects, end of PRE (before the amp), among POST effects, or end of POST"
+        }
         blocks::Mobility::Fixed => "Fixed position in the chain",
     };
     let r = r.on_hover_text(hint);
@@ -1632,35 +2075,81 @@ fn response_plot(ui: &mut Ui, curves: &[(String, Color32, Vec<(f32, f32)>)]) {
     let x = |hz: f32| rect.left() + rect.width() * (hz / 20.0).log10() / 3.0;
     let range = 48.0;
     for hz in [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0] {
-        p.line_segment([egui::pos2(x(hz), rect.top()), egui::pos2(x(hz), rect.bottom())], Stroke::new(1.0, LINE));
-        let t = if hz >= 1000.0 { format!("{}k", hz / 1000.0) } else { format!("{hz}") };
-        p.text(egui::pos2(x(hz), rect.bottom() - 4.0), egui::Align2::CENTER_BOTTOM, t, egui::FontId::proportional(10.0), MUTED);
+        p.line_segment(
+            [
+                egui::pos2(x(hz), rect.top()),
+                egui::pos2(x(hz), rect.bottom()),
+            ],
+            Stroke::new(1.0, LINE),
+        );
+        let t = if hz >= 1000.0 {
+            format!("{}k", hz / 1000.0)
+        } else {
+            format!("{hz}")
+        };
+        p.text(
+            egui::pos2(x(hz), rect.bottom() - 4.0),
+            egui::Align2::CENTER_BOTTOM,
+            t,
+            egui::FontId::proportional(10.0),
+            MUTED,
+        );
     }
     for db in (6..48).step_by(6) {
         let y = rect.top() + rect.height() * db as f32 / range;
-        p.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], Stroke::new(1.0, LINE));
+        p.line_segment(
+            [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+            Stroke::new(1.0, LINE),
+        );
     }
     for (_, col, pts) in curves {
         let peak = pts.iter().map(|q| q.1).fold(f32::MIN, f32::max);
-        let line: Vec<egui::Pos2> = pts.iter().map(|&(hz, db)| egui::pos2(x(hz), rect.top() + rect.height() * ((peak - db) / range).clamp(0.0, 1.0))).collect();
+        let line: Vec<egui::Pos2> = pts
+            .iter()
+            .map(|&(hz, db)| {
+                egui::pos2(
+                    x(hz),
+                    rect.top() + rect.height() * ((peak - db) / range).clamp(0.0, 1.0),
+                )
+            })
+            .collect();
         p.add(egui::Shape::line(line, Stroke::new(2.0, *col)));
     }
-    p.text(rect.left_top() + vec2(6.0, 4.0), egui::Align2::LEFT_TOP, "0 dB = each curve's peak · 6 dB / line", egui::FontId::proportional(10.0), MUTED);
+    p.text(
+        rect.left_top() + vec2(6.0, 4.0),
+        egui::Align2::LEFT_TOP,
+        "0 dB = each curve's peak · 6 dB / line",
+        egui::FontId::proportional(10.0),
+        MUTED,
+    );
 }
 
 fn unix_time() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// Where backups go by default, written with `~` for the home folder (see [`expand_home`]).
 fn backup_dir() -> String {
     // HOME on Linux/macOS, USERPROFILE on Windows; see expand_home.
-    if std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).is_some() { "~/Kindling backups".into() } else { "backups".into() }
+    if std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .is_some()
+    {
+        "~/Kindling backups".into()
+    } else {
+        "backups".into()
+    }
 }
 
 /// Replace a leading `~` with the home folder.
 fn expand_home(p: &str) -> PathBuf {
-    match (p.strip_prefix("~/"), std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))) {
+    match (
+        p.strip_prefix("~/"),
+        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")),
+    ) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => PathBuf::from(p),
     }
@@ -1686,7 +2175,11 @@ impl eframe::App for App {
             egui::CentralPanel::default().show(ui, |ui| self.stage_view(ui));
             self.confirm_dialog(&ctx);
             self.debug_screenshot(&ctx);
-            if self.version.is_some() && self.busy.is_none() && self.confirm.is_none() && self.last_poll.elapsed().as_secs() >= 2 {
+            if self.version.is_some()
+                && self.busy.is_none()
+                && self.confirm.is_none()
+                && self.last_poll.elapsed().as_secs() >= 2
+            {
                 self.last_poll = std::time::Instant::now();
                 self.worker.send(Cmd::PollPreset);
             }
@@ -1706,10 +2199,14 @@ impl eframe::App for App {
             });
         }
         if matches!(self.tab, Tab::Edit | Tab::Cabinets) {
-            egui::Panel::left("presets").default_size(250.0).show(ui, |ui| self.preset_list(ui));
+            egui::Panel::left("presets")
+                .default_size(250.0)
+                .show(ui, |ui| self.preset_list(ui));
         }
         if self.tab == Tab::Edit {
-            egui::Panel::right("changes").default_size(300.0).show(ui, |ui| self.changes_panel(ui));
+            egui::Panel::right("changes")
+                .default_size(300.0)
+                .show(ui, |ui| self.changes_panel(ui));
         }
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Edit => self.inspector(ui),
@@ -1721,7 +2218,11 @@ impl eframe::App for App {
         self.confirm_dialog(&ctx);
         self.debug_screenshot(&ctx);
         // Follow preset changes made on the unit (footswitch, knob, MIDI).
-        if self.version.is_some() && self.busy.is_none() && self.confirm.is_none() && self.last_poll.elapsed().as_secs() >= 2 {
+        if self.version.is_some()
+            && self.busy.is_none()
+            && self.confirm.is_none()
+            && self.last_poll.elapsed().as_secs() >= 2
+        {
             self.last_poll = std::time::Instant::now();
             self.worker.send(Cmd::PollPreset);
         }
