@@ -26,20 +26,47 @@ fn icon() -> eframe::egui::IconData {
     eframe::egui::IconData { rgba, width: info.width, height: info.height }
 }
 
-fn main() -> eframe::Result {
-    // OpenGL on Windows: the default (wgpu on Direct3D 12) needs newer drivers and fails
-    // under Wine and on some older PCs. KINDLING_RENDERER=wgpu|glow overrides.
-    let renderer = match std::env::var("KINDLING_RENDERER").as_deref() {
-        Ok("glow") => eframe::Renderer::Glow,
-        Ok("wgpu") => eframe::Renderer::Wgpu,
-        _ if cfg!(windows) => eframe::Renderer::Glow,
-        _ => eframe::Renderer::Wgpu,
-    };
+fn run(renderer: eframe::Renderer) -> eframe::Result {
     let options = eframe::NativeOptions {
         renderer,
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_icon(icon()).with_title("Kindling").with_inner_size(size()).with_min_inner_size([1100.0, 700.0]),
+            .with_icon(icon())
+            .with_title("Kindling")
+            .with_inner_size(size())
+            .with_min_inner_size([1100.0, 700.0]),
         ..Default::default()
     };
     eframe::run_native("Kindling", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+}
+
+/// Starts with wgpu (Direct3D / Metal / Vulkan). If that fails, for example under Wine or
+/// without a suitable driver, starts again once with OpenGL. A process can only open its
+/// window system once, so the retry is a fresh start of this program.
+/// KINDLING_RENDERER=wgpu|glow picks one and disables the retry.
+fn main() -> std::process::ExitCode {
+    let forced = std::env::var("KINDLING_RENDERER").ok();
+    let renderer = match forced.as_deref() {
+        Some("glow") => eframe::Renderer::Glow,
+        _ => eframe::Renderer::Wgpu,
+    };
+    let ok = match std::panic::catch_unwind(|| run(renderer)) {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            eprintln!("Kindling could not start with {renderer:?}: {e}");
+            false
+        }
+        Err(_) => false,
+    };
+    if ok {
+        return std::process::ExitCode::SUCCESS;
+    }
+    if forced.is_none()
+        && let Ok(exe) = std::env::current_exe()
+    {
+        eprintln!("Retrying with OpenGL…");
+        if let Ok(status) = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env("KINDLING_RENDERER", "glow").status() {
+            return if status.success() { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE };
+        }
+    }
+    std::process::ExitCode::FAILURE
 }
