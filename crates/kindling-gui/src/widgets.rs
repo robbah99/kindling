@@ -1,6 +1,6 @@
 //! Look and custom widgets.
 
-use eframe::egui::{self, Color32, Pos2, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Color32, Response, Sense, Stroke, Ui, pos2, vec2};
 use kindling_core::params::Param;
 
 pub const BG: Color32 = Color32::from_rgb(0x0F, 0x11, 0x13);
@@ -13,11 +13,14 @@ pub const AMBER: Color32 = Color32::from_rgb(0xF2, 0xA3, 0x3A);
 pub const TEAL: Color32 = Color32::from_rgb(0x5E, 0xC2, 0xB7);
 /// The amp itself on the stage view: a hotter red-orange than the PRE amber.
 pub const FIRE: Color32 = Color32::from_rgb(0xEC, 0x5B, 0x3A);
+/// Accent for general panels (globals, controls, backup).
+pub const STEEL: Color32 = Color32::from_rgb(0x86, 0xB4, 0xD4);
 pub const OFF: Color32 = Color32::from_rgb(0x3A, 0x40, 0x47);
 
 pub fn theme(ctx: &egui::Context) {
     let mut v = egui::Visuals::dark();
-    v.panel_fill = PANEL;
+    // Panels are see-through: the painted metal backdrop shows behind them.
+    v.panel_fill = Color32::TRANSPARENT;
     v.window_fill = PANEL;
     v.extreme_bg_color = BG;
     v.faint_bg_color = RAISED;
@@ -70,7 +73,7 @@ pub fn knob_colored(
     caption: Option<&str>,
     col: Color32,
 ) -> Response {
-    let size = vec2(76.0, 104.0 + if caption.is_some() { 14.0 } else { 0.0 }) * k;
+    let size = vec2(76.0, 106.0 + if caption.is_some() { 14.0 } else { 0.0 }) * k;
     let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let (min, max) = (p.min as f32, p.max as f32);
     let span = (max - min).max(1e-9);
@@ -95,42 +98,21 @@ pub fn knob_colored(
         *v = p.default as f32;
         resp.mark_changed();
     }
-    let c = pos2(rect.center().x, rect.top() + 36.0 * k);
-    let r = 30.0 * k;
-    let ang = |t: f32| (135.0 + 270.0 * t).to_radians();
-    let at = |t: f32, rr: f32| -> Pos2 { c + Vec2::angled(ang(t)) * rr };
-    let arc = |ui: &Ui, t0: f32, t1: f32, col: Color32| {
-        let n = 40;
-        let pts: Vec<Pos2> = (0..=n)
-            .map(|i| at(t0 + (t1 - t0) * i as f32 / n as f32, r))
-            .collect();
-        ui.painter()
-            .add(egui::Shape::line(pts, Stroke::new(5.0 * k, col)));
-    };
+    let c = pos2(rect.center().x, rect.top() + 38.0 * k);
     let t = ((*v - min) / span).clamp(0.0, 1.0);
-    arc(ui, 0.0, 1.0, LINE);
-    if let Some(g) = ghost.filter(|g| (g - *v).abs() > 1e-6) {
-        arc(
-            ui,
-            0.0,
-            ((g - min) / span).clamp(0.0, 1.0),
-            col.gamma_multiply(0.35),
-        );
-    }
-    arc(ui, 0.0, t.max(0.001), col);
-    ui.painter()
-        .circle(c, 19.0 * k, RAISED, Stroke::new(1.0, LINE));
-    ui.painter()
-        .line_segment([c, at(t, 15.0 * k)], Stroke::new(3.0 * k, TEXT));
+    let g = ghost
+        .filter(|g| (g - *v).abs() > 1e-6)
+        .map(|g| ((g - min) / span).clamp(0.0, 1.0));
+    crate::skin::knob(ui, c, 28.0 * k, t, g, col, resp.hovered() || resp.dragged());
     ui.painter().text(
-        pos2(c.x, rect.top() + 78.0 * k),
+        pos2(c.x, rect.top() + 80.0 * k),
         egui::Align2::CENTER_CENTER,
         p.format(*v),
         egui::FontId::monospace(14.0 * k),
         TEXT,
     );
     ui.painter().text(
-        pos2(c.x, rect.top() + 96.0 * k),
+        pos2(c.x, rect.top() + 98.0 * k),
         egui::Align2::CENTER_CENTER,
         p.name.trim(),
         egui::FontId::proportional(12.0 * k),
@@ -138,7 +120,7 @@ pub fn knob_colored(
     );
     if let Some(cap) = caption {
         ui.painter().text(
-            pos2(c.x, rect.top() + 110.0 * k),
+            pos2(c.x, rect.top() + 112.0 * k),
             egui::Align2::CENTER_CENTER,
             cap,
             egui::FontId::proportional(10.0 * k),
@@ -209,22 +191,11 @@ pub fn led(ui: &mut Ui, on: bool, color: Color32) {
 
 /// A titled panel that takes the full width it is given.
 pub fn card<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    egui::Frame::new()
-        .fill(Color32::from_rgb(0x16, 0x19, 0x1C))
-        .stroke(Stroke::new(1.0, LINE))
-        .corner_radius(10)
-        .inner_margin(12)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            // Columns use a justified layout; cards want plain left-aligned text.
-            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                heading(ui, title);
-                ui.add_space(4.0);
-                add(ui)
-            })
+    crate::skin::section(ui, title, STEEL, true, |ui| {
+        // Columns use a justified layout; cards want plain left-aligned text.
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), add)
             .inner
-        })
-        .inner
+    })
 }
 
 /// How many columns of about `min_width` fit in the current width.

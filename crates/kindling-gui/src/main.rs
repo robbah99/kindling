@@ -4,6 +4,7 @@
 
 mod app;
 mod cache;
+mod skin;
 mod widgets;
 mod worker;
 

@@ -1638,60 +1638,31 @@ impl App {
             .map(|b| (*b, false))
             .chain(post.iter().map(|b| (*b, true)))
             .collect();
-        let section =
-            |ui: &mut Ui, title: &str, col: Color32, list: &[Block], out: &mut Vec<_>| {
-                egui::Frame::new()
-                    .fill(col.gamma_multiply(0.06))
-                    .stroke(Stroke::new(1.5, col.gamma_multiply(0.7)))
-                    .corner_radius(14)
-                    .inner_margin(12)
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new(title).color(col).size(15.0).strong());
-                        ui.add_space(6.0);
-                        let cols = ((ui.available_width() + 10.0) / 170.0)
-                            .floor()
-                            .clamp(3.0, 10.0) as usize;
-                        let tile_w =
-                            (ui.available_width() - 10.0 * (cols as f32 - 1.0)) / cols as f32;
-                        for row in list.chunks(cols) {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 10.0;
-                                for b in row {
-                                    let on = b.is_on(&e);
-                                    let label = RichText::new(format!(
-                                        "{}\n{}",
-                                        b.code,
-                                        if on { "ON" } else { "off" }
-                                    ))
-                                    .size(22.0)
-                                    .strong()
-                                    .color(if on { col } else { MUTED });
-                                    let btn = egui::Button::new(label)
-                                        .fill(if on {
-                                            col.gamma_multiply(0.18)
-                                        } else {
-                                            Color32::from_rgb(0x1A, 0x1D, 0x21)
-                                        })
-                                        .stroke(if on {
-                                            Stroke::new(2.5, col)
-                                        } else {
-                                            Stroke::new(1.0, col.gamma_multiply(0.35))
-                                        });
-                                    if ui
-                                        .add_sized([tile_w, 74.0], btn)
-                                        .on_hover_text(b.name)
-                                        .clicked()
-                                        && let Some(p) = b.enable_param()
-                                    {
-                                        out.push((p, if on { 0.0 } else { 1.0 }));
-                                    }
-                                }
-                            });
-                            ui.add_space(6.0);
+        let section = |ui: &mut Ui, title: &str, col: Color32, list: &[Block], out: &mut Vec<_>| {
+            let any_on = list.iter().any(|b| b.is_on(&e));
+            crate::skin::section(ui, title, col, any_on, |ui| {
+                let cols = ((ui.available_width() + 10.0) / 170.0)
+                    .floor()
+                    .clamp(3.0, 10.0) as usize;
+                let tile_w = (ui.available_width() - 10.0 * (cols as f32 - 1.0)) / cols as f32;
+                for row in list.chunks(cols) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        for b in row {
+                            let on = b.is_on(&e);
+                            if crate::skin::tile(ui, vec2(tile_w, 70.0), b.code, on, col)
+                                .on_hover_text(b.name)
+                                .clicked()
+                                && let Some(p) = b.enable_param()
+                            {
+                                out.push((p, if on { 0.0 } else { 1.0 }));
+                            }
                         }
                     });
-            };
+                    ui.add_space(8.0);
+                }
+            });
+        };
         egui::ScrollArea::vertical()
             .id_salt("stage-body")
             .show(ui, |ui| {
@@ -1734,43 +1705,35 @@ impl App {
                         out.push((p, v));
                     }
                 };
-                let box_frame = |col: Color32| {
-                    egui::Frame::new()
-                        .fill(col.gamma_multiply(0.06))
-                        .stroke(Stroke::new(1.5, col.gamma_multiply(0.7)))
-                        .corner_radius(14)
-                        .inner_margin(12)
-                };
-                box_frame(w::FIRE).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new(format!("AMP  ·  {}", model.trim()))
-                            .color(w::FIRE)
-                            .size(15.0)
-                            .strong(),
-                    );
-                    let (k, gap) = (1.45, 22.0);
-                    let kw = 76.0 * k;
-                    let per_row =
-                        (((ui.available_width() + gap) / (kw + gap)).floor() as usize).max(1);
-                    for row in amp_items.chunks(per_row) {
-                        let used = row.len() as f32 * kw + (row.len() as f32 - 1.0) * gap;
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = gap;
-                            ui.add_space(((ui.available_width() - used) / 2.0).max(0.0));
-                            for p in row {
-                                knob(ui, p, k, w::FIRE, &mut changes);
-                            }
-                        });
-                    }
-                });
+                crate::skin::section(
+                    ui,
+                    &format!("Amp  ·  {}", model.trim()),
+                    w::FIRE,
+                    true,
+                    |ui| {
+                        let (k, gap) = (1.45, 22.0);
+                        let kw = 76.0 * k;
+                        let per_row =
+                            (((ui.available_width() + gap) / (kw + gap)).floor() as usize).max(1);
+                        for row in amp_items.chunks(per_row) {
+                            let used = row.len() as f32 * kw + (row.len() as f32 - 1.0) * gap;
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = gap;
+                                ui.add_space(((ui.available_width() - used) / 2.0).max(0.0));
+                                for p in row {
+                                    knob(ui, p, k, w::FIRE, &mut changes);
+                                }
+                            });
+                        }
+                    },
+                );
                 ui.add_space(12.0);
 
                 // Active effects: one small card per effect, coloured by PRE/POST,
                 // packed into centred rows.
                 let ek = 1.1;
                 let ekw = 76.0 * ek;
-                let (kgap, cgap, pad) = (10.0, 12.0, 12.0);
+                let (kgap, cgap, pad) = (10.0, 12.0, 14.0);
                 let cards: Vec<(Block, Color32, Vec<&'static Param>)> = tiles
                     .iter()
                     .filter(|(b, _)| b.is_on(&e))
@@ -1810,25 +1773,21 @@ impl App {
                         ui.add_space(((ui.available_width() - used) / 2.0).max(0.0));
                         for i in row {
                             let (b, col, ps) = &cards[i];
-                            egui::Frame::new()
-                                .fill(col.gamma_multiply(0.06))
-                                .stroke(Stroke::new(1.5, col.gamma_multiply(0.7)))
-                                .corner_radius(12)
-                                .inner_margin(pad)
-                                .show(ui, |ui| {
-                                    ui.set_width(card_w(ps.len()) - 2.0 * pad);
-                                    ui.vertical(|ui| {
-                                        ui.label(
-                                            RichText::new(b.name).color(*col).size(14.0).strong(),
-                                        );
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = kgap;
-                                            for p in ps {
-                                                knob(ui, p, ek, *col, &mut changes);
-                                            }
-                                        });
+                            crate::skin::section_sized(
+                                ui,
+                                b.name,
+                                *col,
+                                true,
+                                Some(card_w(ps.len()) - 2.0 * pad),
+                                |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = kgap;
+                                        for p in ps {
+                                            knob(ui, p, ek, *col, &mut changes);
+                                        }
                                     });
-                                });
+                                },
+                            );
                         }
                     });
                     ui.add_space(cgap);
@@ -2265,6 +2224,7 @@ fn default_backup_path() -> String {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        crate::skin::backdrop(ui, ctx.content_rect());
         self.events();
         // Ctrl+S saves the current preset (in the editor and in stage view).
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S))
