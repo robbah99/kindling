@@ -8,7 +8,7 @@ description.workspace = true
 
 [dependencies]
 kindling-core = { path = "../kindling-core" }
-eframe = "0.38.1"
+eframe = { version = "0.38.1", features = ["glow"] }
 png = "0.18.1"
 rfd = "0.18.0"
 
