@@ -152,6 +152,13 @@ impl App {
     }
 
     fn debug_screenshot(&mut self, ctx: &egui::Context) {
+        if std::env::var_os("KINDLING_DEBUG_DIRTY").is_some()
+            && let (Some(sv), Some(ed)) = (&self.saved, &self.edit)
+            && sv != ed
+        {
+            eprintln!("dirty: params_eq={} name_eq={} cab_eq={} ir_eq={} diff={:?}", sv.params == ed.params, sv.name == ed.name, sv.cab_name == ed.cab_name, sv.cab_ir == ed.cab_ir,
+                self.diff().iter().map(|(p, a, b)| format!("{}:{}->{}", p.name.trim(), a, b)).collect::<Vec<_>>());
+        }
         if self.shot.is_some() && self.tab == Tab::Cabinets {
             self.request_cab();
         }
@@ -1288,6 +1295,17 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
                     self.stage = false;
                 }
+                // Red while there are unsaved tweaks; one click saves to this slot, no dialog.
+                let dirty = self.dirty();
+                let red = Color32::from_rgb(0xD9, 0x4A, 0x3F);
+                let save = egui::Button::new(RichText::new("Save").size(18.0).strong().color(if dirty { Color32::WHITE } else { MUTED }))
+                    .fill(if dirty { red } else { RAISED })
+                    .min_size(vec2(110.0, 48.0));
+                if ui.add_enabled(dirty, save).on_hover_text("Save the tweaks to this preset (Ctrl+S)").clicked()
+                    && let Some(s) = self.slot
+                {
+                    self.save_to(s);
+                }
             });
         });
         ui.add_space(14.0);
@@ -1363,7 +1381,7 @@ impl App {
 
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Changes play live. Ctrl+S saves. Arrow keys or Page Up/Down change preset, F11 full screen, Esc leaves.").color(MUTED));
+                ui.label(RichText::new("Changes play live; Save (or Ctrl+S) stores them. Changing preset drops unsaved tweaks. Arrow keys or Page Up/Down change preset, F11 full screen, Esc leaves.").color(MUTED));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new(&self.status).color(MUTED).size(12.0));
                 });
@@ -1373,10 +1391,12 @@ impl App {
         for (p, v) in changes {
             self.set_preset_param(p, v);
         }
+        // On stage a preset change never asks: unsaved tweaks are dropped, like a footswitch.
         if let Some(s) = go
             && Some(s) != self.slot
         {
-            self.select_preset(s);
+            self.loading = Some(s);
+            self.worker.send(Cmd::LoadPreset(s));
         }
     }
 
