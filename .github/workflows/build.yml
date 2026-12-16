@@ -1,0 +1,70 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux-x86_64
+          - os: windows-latest
+            name: windows-x86_64
+          - os: macos-latest
+            name: macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libwayland-dev
+      - run: cargo test --workspace
+      - run: cargo build --release --workspace
+
+      - name: Package
+        shell: bash
+        run: |
+          d="kindling-${{ matrix.name }}"
+          mkdir -p "dist/$d"
+          cp README.md LICENSE "dist/$d/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/kindling.exe target/release/kindling-cli.exe "dist/$d/"
+            (cd dist && 7z a -tzip "$d.zip" "$d" >/dev/null)
+          else
+            cp target/release/kindling target/release/kindling-cli "dist/$d/"
+            if [ "$RUNNER_OS" = Linux ]; then
+              cp packaging/linux/70-kindling.rules packaging/linux/kindling.desktop packaging/linux/kindling.svg "dist/$d/"
+              cp packaging/linux/install-download.sh "dist/$d/install.sh"
+            fi
+            (cd dist && tar czf "$d.tar.gz" "$d")
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kindling-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

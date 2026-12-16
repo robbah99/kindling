@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Kindling
+Comment=Unofficial editor for the Atomic AmpliFire guitar processor
+Exec=kindling
+Icon=kindling
+Categories=AudioVideo;Audio;
+Terminal=false

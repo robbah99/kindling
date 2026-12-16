@@ -1,0 +1,4 @@
+# Atomic Amps AmpliFire (USB HID, Microchip VID)
+# Install: sudo cp 70-kindling.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="04d8", ATTRS{idProduct}=="003f", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="04d8", ATTRS{idProduct}=="003f", MODE="0660", TAG+="uaccess"

@@ -1,0 +1,12 @@
+/target
+# Original vendor binaries: large, not ours to redistribute
+/oldapp/
+/backups/
+# Third-party material: Atomic Amps manuals, and their factory preset set (may contain
+# third-party cabinet IRs). Kept locally; tests that need the preset set skip without it.
+/docs/
+/crates/kindling-core/tests/data/
+# Personal working notes and early design mockups (kept locally)
+/PLAN.md
+/notes/design/
+/tools/design/

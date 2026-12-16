@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.9.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/robbah99/kindling"
+description = "Kindling: an unofficial editor for the Atomic Amps AmpliFire guitar amp modeler"
+
+[profile.release]
+strip = true
+lto = "thin"
