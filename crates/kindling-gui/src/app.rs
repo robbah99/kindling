@@ -1631,106 +1631,138 @@ impl App {
         });
         ui.add_space(14.0);
 
-        // Effect tiles in signal order.
-        w::heading(ui, "Effects: tap to switch on/off");
+        // Effect tiles in signal order, in a PRE (mono) and a POST (stereo) box.
         let (pre, post) = blocks::chain(&e);
         let tiles: Vec<(Block, bool)> = pre
             .iter()
             .map(|b| (*b, false))
             .chain(post.iter().map(|b| (*b, true)))
             .collect();
-        let cols = ((ui.available_width() + 12.0) / 190.0)
-            .floor()
-            .clamp(4.0, 9.0) as usize;
-        let tile_w = (ui.available_width() - 12.0 * (cols as f32 - 1.0)) / cols as f32;
-        for row in tiles.chunks(cols) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                for (b, is_post) in row {
-                    let on = b.is_on(&e);
-                    let col = if *is_post { TEAL } else { AMBER };
-                    let label =
-                        RichText::new(format!("{}\n{}", b.code, if on { "ON" } else { "off" }))
-                            .size(22.0)
-                            .strong()
-                            .color(if on { col } else { MUTED });
-                    let btn = egui::Button::new(label)
-                        .fill(if on {
-                            col.gamma_multiply(0.12)
-                        } else {
-                            Color32::from_rgb(0x1A, 0x1D, 0x21)
-                        })
-                        .stroke(if on {
-                            Stroke::new(2.0, col)
-                        } else {
-                            Stroke::new(1.0, LINE)
-                        });
-                    if ui
-                        .add_sized([tile_w, 96.0], btn)
-                        .on_hover_text(b.name)
-                        .clicked()
-                        && let Some(p) = b.enable_param()
-                    {
-                        changes.push((p, if on { 0.0 } else { 1.0 }));
+        let section =
+            |ui: &mut Ui, title: &str, col: Color32, list: &[Block], out: &mut Vec<_>| {
+                egui::Frame::new()
+                    .fill(col.gamma_multiply(0.06))
+                    .stroke(Stroke::new(1.5, col.gamma_multiply(0.7)))
+                    .corner_radius(14)
+                    .inner_margin(12)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new(title).color(col).size(15.0).strong());
+                        ui.add_space(6.0);
+                        let cols = ((ui.available_width() + 10.0) / 170.0)
+                            .floor()
+                            .clamp(3.0, 10.0) as usize;
+                        let tile_w =
+                            (ui.available_width() - 10.0 * (cols as f32 - 1.0)) / cols as f32;
+                        for row in list.chunks(cols) {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                for b in row {
+                                    let on = b.is_on(&e);
+                                    let label = RichText::new(format!(
+                                        "{}\n{}",
+                                        b.code,
+                                        if on { "ON" } else { "off" }
+                                    ))
+                                    .size(22.0)
+                                    .strong()
+                                    .color(if on { col } else { MUTED });
+                                    let btn = egui::Button::new(label)
+                                        .fill(if on {
+                                            col.gamma_multiply(0.18)
+                                        } else {
+                                            Color32::from_rgb(0x1A, 0x1D, 0x21)
+                                        })
+                                        .stroke(if on {
+                                            Stroke::new(2.5, col)
+                                        } else {
+                                            Stroke::new(1.0, col.gamma_multiply(0.35))
+                                        });
+                                    if ui
+                                        .add_sized([tile_w, 74.0], btn)
+                                        .on_hover_text(b.name)
+                                        .clicked()
+                                        && let Some(p) = b.enable_param()
+                                    {
+                                        out.push((p, if on { 0.0 } else { 1.0 }));
+                                    }
+                                }
+                            });
+                            ui.add_space(6.0);
+                        }
+                    });
+            };
+        egui::ScrollArea::vertical()
+            .id_salt("stage-body")
+            .show(ui, |ui| {
+                section(
+                    ui,
+                    "PRE · MONO  (before the amp)",
+                    AMBER,
+                    &pre,
+                    &mut changes,
+                );
+                ui.add_space(10.0);
+                section(
+                    ui,
+                    "POST · STEREO  (after the amp)",
+                    TEAL,
+                    &post,
+                    &mut changes,
+                );
+                ui.add_space(14.0);
+
+                // Knobs, centred in their rows.
+                let k = 1.45;
+                let mut knobs: Vec<(&'static Param, Option<&'static str>)> = Vec::new();
+                for name in [
+                    "Gain", "Bass", "Mids", "Treble", "Presence", "Master", "Level",
+                ] {
+                    if let Some(p) = AMP.param(name) {
+                        knobs.push((p, None));
                     }
                 }
-            });
-            ui.add_space(8.0);
-        }
-        ui.add_space(10.0);
-
-        // Amp knobs.
-        w::heading(ui, "Amp");
-        let k = 1.6;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 18.0;
-            for name in [
-                "Gain", "Bass", "Mids", "Treble", "Presence", "Master", "Level",
-            ] {
-                if let Some(p) = AMP.param(name) {
-                    let mut v = blocks::value(&e, Some(p));
-                    let ghost = saved.as_ref().map(|s| blocks::value(s, Some(p)));
-                    if w::knob_scaled(ui, p, &mut v, ghost, k, None).changed() {
-                        changes.push((p, v));
-                    }
-                }
-            }
-        });
-        ui.add_space(10.0);
-
-        // Main knobs of the effects that are on.
-        w::heading(ui, "Active effects");
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 18.0;
-            let mut any = false;
-            for (b, _) in &tiles {
-                if !b.is_on(&e) {
-                    continue;
-                }
-                for name in stage_knobs(b.code) {
-                    if let Some(p) = b.param(name) {
-                        any = true;
-                        let mut v = blocks::value(&e, Some(p));
-                        let ghost = saved.as_ref().map(|s| blocks::value(s, Some(p)));
-                        if w::knob_scaled(ui, p, &mut v, ghost, k, Some(b.name)).changed() {
-                            changes.push((p, v));
+                let amp_count = knobs.len();
+                for (b, _) in &tiles {
+                    if b.is_on(&e) {
+                        for name in stage_knobs(b.code) {
+                            if let Some(p) = b.param(name) {
+                                knobs.push((p, Some(b.name)));
+                            }
                         }
                     }
                 }
-            }
-            if !any {
-                ui.label(RichText::new("No effects on.").color(MUTED));
-            }
-        });
-
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Changes play live; Save (or Ctrl+S) stores them. Changing preset drops unsaved tweaks. Arrow keys or Page Up/Down change preset, F11 full screen, Esc leaves.").color(MUTED));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(&self.status).color(MUTED).size(12.0));
-                });
+                let mut knob_row =
+                    |ui: &mut Ui, title: &str, items: &[(&'static Param, Option<&'static str>)]| {
+                        ui.vertical_centered(|ui| w::heading(ui, title));
+                        if items.is_empty() {
+                            ui.vertical_centered(|ui| {
+                                ui.label(RichText::new("No effects on.").color(MUTED))
+                            });
+                            return;
+                        }
+                        let (kw, gap) = (76.0 * k, 18.0);
+                        let per_row =
+                            (((ui.available_width() + gap) / (kw + gap)).floor() as usize).max(1);
+                        for row in items.chunks(per_row) {
+                            let used = row.len() as f32 * kw + (row.len() as f32 - 1.0) * gap;
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = gap;
+                                ui.add_space(((ui.available_width() - used) / 2.0).max(0.0));
+                                for (p, cap) in row {
+                                    let mut v = blocks::value(&e, Some(p));
+                                    let ghost = saved.as_ref().map(|s| blocks::value(s, Some(p)));
+                                    if w::knob_scaled(ui, p, &mut v, ghost, k, *cap).changed() {
+                                        changes.push((p, v));
+                                    }
+                                }
+                            });
+                        }
+                    };
+                knob_row(ui, "Amp", &knobs[..amp_count]);
+                ui.add_space(10.0);
+                knob_row(ui, "Active effects", &knobs[amp_count..]);
             });
-        });
 
         for (p, v) in changes {
             self.set_preset_param(p, v);
@@ -2172,6 +2204,14 @@ impl eframe::App for App {
             self.save_to(s);
         }
         if self.stage {
+            egui::Panel::bottom("stage-footer").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Changes play live; Save (or Ctrl+S) stores them. Changing preset drops unsaved tweaks. Arrow keys or Page Up/Down change preset, F11 full screen, Esc leaves.").color(MUTED).size(12.0));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(&self.status).color(MUTED).size(12.0));
+                    });
+                });
+            });
             egui::CentralPanel::default().show(ui, |ui| self.stage_view(ui));
             self.confirm_dialog(&ctx);
             self.debug_screenshot(&ctx);
