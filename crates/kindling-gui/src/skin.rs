@@ -396,7 +396,7 @@ pub fn preset_row(ui: &mut Ui, num: usize, name: &str, sel: bool, empty: bool) -
         AMBER.gamma_multiply(0.16)
     } else if hot {
         Color32::from_white_alpha(10)
-    } else if num % 2 == 0 {
+    } else if num.is_multiple_of(2) {
         Color32::from_black_alpha(35)
     } else {
         Color32::TRANSPARENT
