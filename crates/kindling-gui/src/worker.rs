@@ -25,6 +25,8 @@ pub enum Cmd {
     SetParam(u16, f32),
     SavePreset(u8, Box<Preset>, CabSave),
     Rename(u8, String),
+    /// Replace a slot with a clean "Empty" preset (without switching to it).
+    Clear(u8),
     Swap(u8, u8),
     LoadGlobals,
     LoadUserCabs,
@@ -343,6 +345,17 @@ fn handle(st: &mut State, cmd: Cmd, c: &Ctx) -> Result<(), String> {
                 c.ev(Ev::PresetCab(slot, irr));
             }
             c.ev(Ev::Done(format!("Saved preset {}", slot + 1)));
+        }
+        Cmd::Clear(slot) => {
+            c.ev(Ev::Progress(0.5, format!("Clearing preset {}", slot + 1)));
+            let p = Preset::empty();
+            editor::write_preset(d, slot, &p).map_err(e)?;
+            cache.put_full(slot, &p);
+            c.ev(Ev::Name(slot, p.name.clone()));
+            if st.current == slot {
+                show_preset(d, cache, slot, c, &mut st.priority, false)?;
+            }
+            c.ev(Ev::Done(format!("Preset {} cleared", slot + 1)));
         }
         Cmd::Rename(slot, name) => {
             editor::rename_preset(d, slot, &name).map_err(e)?;

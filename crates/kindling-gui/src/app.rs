@@ -26,6 +26,7 @@ enum Confirm {
     SaveTo(u8),
     Restore,
     WriteCab(u16),
+    Clear(u8),
 }
 
 pub struct App {
@@ -53,6 +54,8 @@ pub struct App {
     loading: Option<u8>,
     /// Presets checked against the pedal this session (background sync).
     synced: usize,
+    /// Stage view: just the preset, effect switches and the main knobs.
+    stage: bool,
     block: Block,
 
     save_as_slot: u8,
@@ -106,6 +109,7 @@ impl App {
             export_pending: false,
             loading: None,
             synced: 0,
+            stage: false,
             block: AMP,
             save_as_slot: 0,
             save_as_name: String::new(),
@@ -138,6 +142,7 @@ impl App {
             Ok("controls") => self.tab = Tab::Controls,
             Ok("globals") => self.tab = Tab::Globals,
             Ok("backup") => self.tab = Tab::Backup,
+            Ok("stage") => self.stage = true,
             _ => {}
         }
         if let Some(n) = std::env::var("KINDLING_PRESET").ok().and_then(|v| v.parse::<u8>().ok()).filter(|n| (1..=128).contains(n)) {
@@ -368,6 +373,9 @@ impl App {
                 for (p, v) in tuner_changes {
                     self.set_global(p, v);
                 }
+                if ui.add_enabled(self.edit.is_some(), egui::Button::new("Stage")).on_hover_text("Big, simple view for playing live (F11: full screen, Esc: back)").clicked() {
+                    self.stage = true;
+                }
                 if self.edit.is_some() {
                     let save = ui.add_enabled(self.dirty(), egui::Button::new(RichText::new("Save").color(Color32::BLACK).strong()).fill(AMBER));
                     if save.clicked()
@@ -447,18 +455,25 @@ impl App {
         let f = self.filter.to_lowercase();
         let mut clicked = None;
         let mut swap = None;
+        let mut clear = None;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             for (i, n) in self.names.iter().enumerate() {
                 if !f.is_empty() && !n.to_lowercase().contains(&f) && !(i + 1).to_string().starts_with(&f) {
                     continue;
                 }
                 let sel = self.slot == Some(i as u8);
-                let text = RichText::new(format!("{:03}  {n}", i + 1)).color(if sel { AMBER } else { TEXT }).monospace();
+                let empty = preset::is_empty_name(n);
+                let text = RichText::new(format!("{:03}  {n}", i + 1)).color(if sel { AMBER } else if empty { MUTED } else { TEXT }).monospace();
                 let r = ui.add(egui::Button::selectable(sel, text).right_text("").min_size(vec2(ui.available_width(), 22.0)));
                 if r.clicked() {
                     clicked = Some(i as u8);
                 }
                 r.context_menu(|ui| {
+                    if ui.button("Clear (make Empty)…").clicked() {
+                        clear = Some(i as u8);
+                        ui.close();
+                    }
+                    ui.separator();
                     if i > 0 && ui.button("Move up").clicked() {
                         swap = Some((i as u8, i as u8 - 1));
                         ui.close();
@@ -472,6 +487,9 @@ impl App {
         });
         if let Some(s) = clicked {
             self.select_preset(s);
+        }
+        if let Some(s) = clear {
+            self.confirm = Some(Confirm::Clear(s));
         }
         if let Some((a, b)) = swap {
             self.names.swap(a as usize, b as usize);
@@ -1190,6 +1208,178 @@ impl App {
 
     // ---------------------------------------------------------------- confirm dialog
 
+    /// Next non-empty preset in `dir` (+1 / -1), wrapping around.
+    fn step_preset(&self, dir: i32) -> Option<u8> {
+        let n = self.names.len() as i32;
+        let start = self.slot? as i32;
+        (1..n).map(|k| (start + dir * k).rem_euclid(n)).find(|&i| !preset::is_empty_name(&self.names[i as usize])).map(|i| i as u8)
+    }
+
+    /// Stage view: the preset as a big dropdown, effect on/off tiles, amp knobs and the main
+    /// knob(s) of each active effect. Empty presets are left out.
+    fn stage_view(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        // Keys: arrows / Page Up / Page Down step presets, F11 full screen, Esc leaves.
+        let (prev, next, f11, esc) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::PageUp),
+                i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::PageDown),
+                i.key_pressed(egui::Key::F11),
+                i.key_pressed(egui::Key::Escape),
+            )
+        });
+        if f11 {
+            let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+        }
+        if esc && self.confirm.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            self.stage = false;
+            return;
+        }
+        let mut go = None;
+        if self.confirm.is_none() {
+            if prev {
+                go = self.step_preset(-1);
+            } else if next {
+                go = self.step_preset(1);
+            }
+        }
+        let Some(e) = self.edit.clone() else {
+            ui.label("Select a preset first.");
+            return;
+        };
+        let saved = self.saved.clone();
+        let mut changes: Vec<(&'static Param, f32)> = Vec::new();
+
+        // Top row: previous, preset dropdown, next, tuner, exit.
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let big = vec2(84.0, 84.0);
+            if nav_button(ui, big, false).clicked() {
+                go = self.step_preset(-1);
+            }
+            let slot = self.slot.unwrap_or(0);
+            let title = format!("{:03}  {}{}", slot + 1, e.name, if self.dirty() { "  *" } else { "" });
+            let width = (ui.available_width() - 84.0 - 280.0).max(300.0);
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = 84.0;
+                egui::ComboBox::from_id_salt("stage-preset")
+                    .width(width)
+                    .height(600.0)
+                    .selected_text(RichText::new(title).size(40.0).strong())
+                    .show_ui(ui, |ui| {
+                        for (i, n) in self.names.iter().enumerate() {
+                            if preset::is_empty_name(n) {
+                                continue;
+                            }
+                            let t = RichText::new(format!("{:03}  {n}", i + 1)).size(20.0);
+                            if ui.selectable_label(self.slot == Some(i as u8), t).clicked() {
+                                go = Some(i as u8);
+                            }
+                        }
+                    });
+            });
+            if nav_button(ui, big, true).clicked() {
+                go = self.step_preset(1);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(egui::Button::new(RichText::new("Exit stage").size(18.0)).min_size(vec2(130.0, 48.0))).clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+                    self.stage = false;
+                }
+            });
+        });
+        ui.add_space(14.0);
+
+        // Effect tiles in signal order.
+        w::heading(ui, "Effects: tap to switch on/off");
+        let (pre, post) = blocks::chain(&e);
+        let tiles: Vec<(Block, bool)> = pre.iter().map(|b| (*b, false)).chain(post.iter().map(|b| (*b, true))).collect();
+        let cols = ((ui.available_width() + 12.0) / 190.0).floor().clamp(4.0, 9.0) as usize;
+        let tile_w = (ui.available_width() - 12.0 * (cols as f32 - 1.0)) / cols as f32;
+        for row in tiles.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for (b, is_post) in row {
+                    let on = b.is_on(&e);
+                    let col = if *is_post { TEAL } else { AMBER };
+                    let label = RichText::new(format!("{}\n{}", b.code, if on { "ON" } else { "off" })).size(22.0).strong().color(if on { col } else { MUTED });
+                    let btn = egui::Button::new(label)
+                        .fill(if on { col.gamma_multiply(0.12) } else { Color32::from_rgb(0x1A, 0x1D, 0x21) })
+                        .stroke(if on { Stroke::new(2.0, col) } else { Stroke::new(1.0, LINE) });
+                    if ui.add_sized([tile_w, 96.0], btn).on_hover_text(b.name).clicked()
+                        && let Some(p) = b.enable_param()
+                    {
+                        changes.push((p, if on { 0.0 } else { 1.0 }));
+                    }
+                }
+            });
+            ui.add_space(8.0);
+        }
+        ui.add_space(10.0);
+
+        // Amp knobs.
+        w::heading(ui, "Amp");
+        let k = 1.6;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 18.0;
+            for name in ["Gain", "Bass", "Mids", "Treble", "Presence", "Master", "Level"] {
+                if let Some(p) = AMP.param(name) {
+                    let mut v = blocks::value(&e, Some(p));
+                    let ghost = saved.as_ref().map(|s| blocks::value(s, Some(p)));
+                    if w::knob_scaled(ui, p, &mut v, ghost, k, None).changed() {
+                        changes.push((p, v));
+                    }
+                }
+            }
+        });
+        ui.add_space(10.0);
+
+        // Main knobs of the effects that are on.
+        w::heading(ui, "Active effects");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 18.0;
+            let mut any = false;
+            for (b, _) in &tiles {
+                if !b.is_on(&e) {
+                    continue;
+                }
+                for name in stage_knobs(b.code) {
+                    if let Some(p) = b.param(name) {
+                        any = true;
+                        let mut v = blocks::value(&e, Some(p));
+                        let ghost = saved.as_ref().map(|s| blocks::value(s, Some(p)));
+                        if w::knob_scaled(ui, p, &mut v, ghost, k, Some(b.name)).changed() {
+                            changes.push((p, v));
+                        }
+                    }
+                }
+            }
+            if !any {
+                ui.label(RichText::new("No effects on.").color(MUTED));
+            }
+        });
+
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Changes play live. Ctrl+S saves. Arrow keys or Page Up/Down change preset, F11 full screen, Esc leaves.").color(MUTED));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(&self.status).color(MUTED).size(12.0));
+                });
+            });
+        });
+
+        for (p, v) in changes {
+            self.set_preset_param(p, v);
+        }
+        if let Some(s) = go
+            && Some(s) != self.slot
+        {
+            self.select_preset(s);
+        }
+    }
+
     /// Store the edit copy in slot `s` (the current slot, or Save As).
     fn save_to(&mut self, s: u8) {
         let Some(mut p) = self.edit.clone() else { return };
@@ -1229,6 +1419,15 @@ impl App {
                 "Save",
             ),
             Confirm::Restore => ("Restore", format!("Write {} to the pedal? A safety backup of what is overwritten is made first.", self.restore_path), "Restore"),
+            Confirm::Clear(s) => (
+                "Clear preset",
+                format!(
+                    "Replace preset {} (\"{}\") with an empty preset? All its settings and its cabinet IR are lost.",
+                    s + 1,
+                    self.names.get(*s as usize).map(String::as_str).unwrap_or("")
+                ),
+                "Clear",
+            ),
             Confirm::WriteCab(s) => (
                 "Write user cabinet",
                 format!("Replace user cabinet {} (\"{}\")?", s + 1, self.user_cabs.get(*s as usize).map(|c| c.name.as_str()).unwrap_or("")),
@@ -1290,6 +1489,12 @@ impl App {
                 self.worker.send(Cmd::LoadGlobals);
                 self.user_cabs.clear();
             }
+            Confirm::Clear(s) => {
+                if let Some(n) = self.names.get_mut(s as usize) {
+                    *n = "Empty".into();
+                }
+                self.worker.send(Cmd::Clear(s));
+            }
             Confirm::WriteCab(s) => {
                 if let Some((irr, _, name)) = self.import.take() {
                     let cab = UserCab { name, ir: irr };
@@ -1301,6 +1506,33 @@ impl App {
             }
         }
     }
+}
+
+/// The main knob(s) shown in stage view for each effect block.
+fn stage_knobs(code: &str) -> &'static [&'static str] {
+    match code {
+        "GTE" => &["Gate Thresh"],
+        "CMP" => &["Thrshld"],
+        "WAH" => &["Pedal"],
+        "VOL" => &["Vol Pedal"],
+        "BST" => &["Drive", "Level"],
+        "CHO" | "FLA" => &["Mix"],
+        "PHA" | "TRE" => &["Speed", "Depth"],
+        "PSH" => &["Mix 1"],
+        "ECO" => &["1 Mix", "1 Time"],
+        "RVB" => &["Level", "Decay"],
+        _ => &[],
+    }
+}
+
+/// A big square button with a drawn triangle (font-independent).
+fn nav_button(ui: &mut Ui, size: egui::Vec2, right: bool) -> egui::Response {
+    let r = ui.add_sized(size, egui::Button::new(""));
+    let c = r.rect.center();
+    let d = if right { 1.0 } else { -1.0 };
+    let pts = vec![egui::pos2(c.x + 14.0 * d, c.y), egui::pos2(c.x - 10.0 * d, c.y - 16.0), egui::pos2(c.x - 10.0 * d, c.y + 16.0)];
+    ui.painter().add(egui::Shape::convex_polygon(pts, TEXT, Stroke::NONE));
+    r
 }
 
 /// A small right-pointing arrow (drawn, so it does not depend on the font).
@@ -1422,6 +1654,25 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.events();
+        // Ctrl+S saves the current preset (in the editor and in stage view).
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S))
+            && self.dirty()
+            && self.confirm.is_none()
+            && let Some(s) = self.slot
+        {
+            self.save_to(s);
+        }
+        if self.stage {
+            egui::CentralPanel::default().show(ui, |ui| self.stage_view(ui));
+            self.confirm_dialog(&ctx);
+            self.debug_screenshot(&ctx);
+            if self.version.is_some() && self.busy.is_none() && self.confirm.is_none() && self.last_poll.elapsed().as_secs() >= 2 {
+                self.last_poll = std::time::Instant::now();
+                self.worker.send(Cmd::PollPreset);
+            }
+            ctx.request_repaint_after(std::time::Duration::from_secs(2));
+            return;
+        }
         egui::Panel::top("top").min_size(48.0).show(ui, |ui| {
             ui.add_space(6.0);
             self.top_bar(ui);

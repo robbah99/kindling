@@ -106,3 +106,19 @@ fn preset_set_updates_and_appends() {
     assert_eq!(&w[2 * n..2 * n + 2], &[9999, 1.0f32.to_bits()]);
     assert_eq!(&w[2 * n + 2..2 * n + 4], &[0xffff_ffff, 0]);
 }
+
+#[test]
+fn empty_preset_is_clean() {
+    use kindling_core::blocks::{AMP, BLOCKS};
+    use kindling_core::preset::{Preset, is_empty_name};
+    let p = Preset::empty();
+    assert!(is_empty_name(&p.name) && is_empty_name(" EMPTY ") && !is_empty_name("Empty Room"));
+    assert_eq!(p.params.len(), 273);
+    for b in BLOCKS.iter().chain([&AMP]) {
+        assert!(!b.is_on(&p), "{} should be off", b.code);
+    }
+    // Round-trips through the file format.
+    let f = p.to_file(5);
+    assert!(f.segments.iter().all(|s| s.crc_ok()));
+    assert_eq!(Preset::from_file(&f).unwrap(), p);
+}

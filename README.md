@@ -23,11 +23,17 @@ command-line tool, built on a fully documented USB protocol.
 - A list of changes since the last save, per-parameter revert, and A/B compare between the
   saved and the edited preset.
 
+**Stage view**
+- One button turns the window into a big, simple view for playing live: the preset as a
+  large dropdown (empty presets left out) with previous/next, big on/off tiles for every
+  effect, the amp knobs and the main knob of each active effect.
+- Arrow keys or Page Up/Down change preset, F11 is full screen, Ctrl+S saves.
+
 **Presets**
 - Instant preset switching: presets are cached on your computer and checked against the
   pedal in the background.
-- Save, save as, rename, reorder, import and export `.pre` files (compatible with the
-  original editor).
+- Save, save as, rename, reorder, clear (right-click a preset), import and export `.pre` files
+  (compatible with the original editor).
 
 **Cabinets**
 - Frequency response of the preset's cabinet compared with a user slot or a new IR.

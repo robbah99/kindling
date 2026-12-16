@@ -43,7 +43,12 @@ pub fn theme(ctx: &egui::Context) {
 /// Rotary knob over `[min, max]`. Drag up/down, scroll, double-click for default.
 /// `ghost`: a second value (the saved one) drawn faintly.
 pub fn knob(ui: &mut Ui, p: &Param, v: &mut f32, ghost: Option<f32>) -> Response {
-    let size = vec2(76.0, 104.0);
+    knob_scaled(ui, p, v, ghost, 1.0, None)
+}
+
+/// [`knob`] at `k` times the normal size, with an optional caption under the name.
+pub fn knob_scaled(ui: &mut Ui, p: &Param, v: &mut f32, ghost: Option<f32>, k: f32, caption: Option<&str>) -> Response {
+    let size = vec2(76.0, 104.0 + if caption.is_some() { 14.0 } else { 0.0 }) * k;
     let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let (min, max) = (p.min as f32, p.max as f32);
     let span = (max - min).max(1e-9);
@@ -64,14 +69,14 @@ pub fn knob(ui: &mut Ui, p: &Param, v: &mut f32, ghost: Option<f32>) -> Response
         *v = p.default as f32;
         resp.mark_changed();
     }
-    let c = pos2(rect.center().x, rect.top() + 36.0);
-    let r = 30.0;
+    let c = pos2(rect.center().x, rect.top() + 36.0 * k);
+    let r = 30.0 * k;
     let ang = |t: f32| (135.0 + 270.0 * t).to_radians();
     let at = |t: f32, rr: f32| -> Pos2 { c + Vec2::angled(ang(t)) * rr };
     let arc = |ui: &Ui, t0: f32, t1: f32, col: Color32| {
         let n = 40;
         let pts: Vec<Pos2> = (0..=n).map(|i| at(t0 + (t1 - t0) * i as f32 / n as f32, r)).collect();
-        ui.painter().add(egui::Shape::line(pts, Stroke::new(5.0, col)));
+        ui.painter().add(egui::Shape::line(pts, Stroke::new(5.0 * k, col)));
     };
     let t = ((*v - min) / span).clamp(0.0, 1.0);
     arc(ui, 0.0, 1.0, LINE);
@@ -79,10 +84,13 @@ pub fn knob(ui: &mut Ui, p: &Param, v: &mut f32, ghost: Option<f32>) -> Response
         arc(ui, 0.0, ((g - min) / span).clamp(0.0, 1.0), Color32::from_rgb(0x5A, 0x4A, 0x33));
     }
     arc(ui, 0.0, t.max(0.001), AMBER);
-    ui.painter().circle(c, 19.0, RAISED, Stroke::new(1.0, LINE));
-    ui.painter().line_segment([c, at(t, 15.0)], Stroke::new(3.0, TEXT));
-    ui.painter().text(pos2(c.x, rect.top() + 78.0), egui::Align2::CENTER_CENTER, p.format(*v), egui::FontId::monospace(14.0), TEXT);
-    ui.painter().text(pos2(c.x, rect.top() + 96.0), egui::Align2::CENTER_CENTER, p.name.trim(), egui::FontId::proportional(12.0), MUTED);
+    ui.painter().circle(c, 19.0 * k, RAISED, Stroke::new(1.0, LINE));
+    ui.painter().line_segment([c, at(t, 15.0 * k)], Stroke::new(3.0 * k, TEXT));
+    ui.painter().text(pos2(c.x, rect.top() + 78.0 * k), egui::Align2::CENTER_CENTER, p.format(*v), egui::FontId::monospace(14.0 * k), TEXT);
+    ui.painter().text(pos2(c.x, rect.top() + 96.0 * k), egui::Align2::CENTER_CENTER, p.name.trim(), egui::FontId::proportional(12.0 * k), MUTED);
+    if let Some(cap) = caption {
+        ui.painter().text(pos2(c.x, rect.top() + 110.0 * k), egui::Align2::CENTER_CENTER, cap, egui::FontId::proportional(10.0 * k), MUTED);
+    }
     resp.on_hover_text("Drag or scroll. Shift = fine. Double-click = default.")
 }
 

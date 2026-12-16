@@ -68,13 +68,18 @@ pub fn set_preset_param<T: Transport>(dev: &mut Device<T>, p: &mut Preset, param
     Ok(())
 }
 
-/// Write a preset into `slot` (0-based), commit it, and make it the current preset.
-pub fn save_preset<T: Transport>(dev: &mut Device<T>, slot: u8, p: &Preset) -> Result<()> {
+/// Write a whole preset into `slot` (0-based) and commit it, without switching to it.
+pub fn write_preset<T: Transport>(dev: &mut Device<T>, slot: u8, p: &Preset) -> Result<()> {
     let was = dev.defer_commits;
     dev.defer_commits = true;
     let r = write_file(dev, &p.to_file(slot as u16), &PRESET_SEGS, slot as u16).and_then(|_| dev.flush());
     dev.defer_commits = was;
-    r?;
+    r
+}
+
+/// Write a preset into `slot` (0-based), commit it, and make it the current preset.
+pub fn save_preset<T: Transport>(dev: &mut Device<T>, slot: u8, p: &Preset) -> Result<()> {
+    write_preset(dev, slot, p)?;
     dev.select_preset(slot)
 }
 

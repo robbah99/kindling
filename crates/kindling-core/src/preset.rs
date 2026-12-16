@@ -88,6 +88,31 @@ impl Preset {
     }
 }
 
+/// Presets named "Empty" (any case) count as unused slots; the pedal ships with them.
+pub fn is_empty_name(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case("empty")
+}
+
+impl Preset {
+    /// A clean "Empty" preset: every parameter at its default, every block off (amp too),
+    /// no embedded cabinet IR.
+    pub fn empty() -> Self {
+        use crate::params::{Scope, all};
+        let mut p = Preset { name: "Empty".into(), params: Vec::new(), cab_ir: CabIr::identity(), cab_name: String::new() };
+        for q in all().iter().filter(|q| q.scope == Scope::Preset) {
+            if let Some(id) = q.id {
+                p.set(id, q.default as f32);
+            }
+        }
+        for b in crate::blocks::BLOCKS.iter().chain([&crate::blocks::AMP]) {
+            if let Some(e) = b.enable_param().and_then(|e| e.id) {
+                p.set(e, 0.0);
+            }
+        }
+        p
+    }
+}
+
 impl UserCab {
     pub fn from_file(f: &DataFile) -> Option<Self> {
         let [ir, n] = f.segments.as_slice() else { return None };

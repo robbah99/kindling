@@ -96,6 +96,13 @@ enum Cmd {
         slot: u8,
         name: String,
     },
+    /// Replace a preset slot with a clean "Empty" preset. Shows the plan unless --yes.
+    Clear {
+        #[arg(value_parser = clap::value_parser!(u8).range(1..=128))]
+        slot: u8,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Exchange two preset slots.
     Swap {
         #[arg(value_parser = clap::value_parser!(u8).range(1..=128))]
@@ -370,6 +377,17 @@ fn run(cli: Cli) -> Result<(), String> {
             let name = kindling_core::preset::clean_name(&name, kindling_core::preset::PRESET_NAME_LEN);
             editor::rename_preset(&mut d, slot - 1, &name).map_err(e)?;
             println!("preset {slot} renamed to '{name}'");
+        }
+        Cmd::Clear { slot, yes } => {
+            let mut d = open(cli.trace)?;
+            let old = editor::load_preset_quiet(&mut d, slot - 1).map_err(e)?;
+            println!("preset {slot}: {} -> Empty (all settings at default, all blocks off, no cab IR)", old.name);
+            if !yes {
+                println!("dry run: nothing written. Add --yes to clear.");
+                return Ok(());
+            }
+            editor::write_preset(&mut d, slot - 1, &Preset::empty()).map_err(e)?;
+            println!("preset {slot} cleared");
         }
         Cmd::Swap { a, b } => {
             let mut d = open(cli.trace)?;
