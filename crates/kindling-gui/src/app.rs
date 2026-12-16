@@ -1779,7 +1779,7 @@ impl App {
                             .iter()
                             .filter_map(|n| b.param(n))
                             .collect();
-                        (!ps.is_empty()).then(|| (*b, if *post { TEAL } else { AMBER }, ps))
+                        (!ps.is_empty()).then_some((*b, if *post { TEAL } else { AMBER }, ps))
                     })
                     .collect();
                 ui.vertical_centered(|ui| w::heading(ui, "Active effects"));
