@@ -30,7 +30,9 @@ pub fn theme(ctx: &egui::Context) {
     v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x26, 0x2B, 0x30);
     v.widgets.active.weak_bg_fill = Color32::from_rgb(0x2E, 0x33, 0x39);
     v.slider_trailing_fill = true;
-    ctx.set_visuals(v);
+    // Always dark, whatever the system's light/dark setting.
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.set_visuals_of(egui::Theme::Dark, v);
     ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = vec2(8.0, 6.0);
         s.spacing.button_padding = vec2(10.0, 5.0);

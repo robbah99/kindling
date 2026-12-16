@@ -353,7 +353,8 @@ pub mod hid {
                 return Err(Error::Io("the pedal is in use by another Kindling program (app or command line); close it first".into()));
             }
             let api = hidapi::HidApi::new().map_err(|e| Error::Io(e.to_string()))?;
-            let dev = api.open(VID, PID).map_err(|e| Error::Io(format!("{e} (is the pedal plugged in and the udev rule installed?)")))?;
+            let hint = if cfg!(target_os = "linux") { "is the pedal plugged in and the USB rule installed?" } else { "is the pedal plugged in and switched on?" };
+            let dev = api.open(VID, PID).map_err(|e| Error::Io(format!("{e} ({hint})")))?;
             Ok(HidTransport(dev, lock))
         }
     }
